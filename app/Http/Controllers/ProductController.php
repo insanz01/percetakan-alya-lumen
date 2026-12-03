@@ -8,13 +8,26 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
+/**
+ * Controller produk: CRUD produk, pencarian, filter per kategori, dan
+ * statistik produk terlaris. Endpoint baca (GET) bersifat publik, sedangkan
+ * tulis (POST/PUT/DELETE) dan statistik berada di grup /api/v1/admin
+ * (butuh login dengan middleware auth + admin).
+ */
 class ProductController extends Controller
 {
     /**
-     * Get all products
+     * Menampilkan daftar produk (dengan kategori).
+     * Endpoint: GET /api/v1/products (publik).
+     * Query opsional: kategori_id, active, best_seller, promo, retail (filter),
+     * search (cari nama/deskripsi), sort_by & sort_dir (urutan), per_page (paginasi).
+     * Alur: bangun query -> terapkan filter yang dikirim -> urutkan -> bila ada
+     * per_page kembalikan hasil berhalaman, jika tidak kembalikan semua data.
+     * Return: JSON sukses berisi daftar produk.
      */
     public function index(Request $request)
     {
+        // Eager loading kategori agar tidak N+1 query
         $query = Product::with('category');
 
         // Filter by category
@@ -45,6 +58,7 @@ class ProductController extends Controller
         // Search
         if ($request->has('search')) {
             $search = $request->input('search');
+            // Dikelompokkan dalam closure agar OR tidak merusak filter lain
             $query->where(function ($q) use ($search) {
                 $q->where('nama', 'like', "%{$search}%")
                     ->orWhere('deskripsi_singkat', 'like', "%{$search}%")
@@ -55,6 +69,7 @@ class ProductController extends Controller
         // Sort
         $sortBy = $request->input('sort_by', 'created_at');
         $sortDir = $request->input('sort_dir', 'desc');
+        // Catatan: sort_by dari user dipakai langsung sebagai nama kolom
         $query->orderBy($sortBy, $sortDir);
 
         // Pagination
@@ -67,7 +82,10 @@ class ProductController extends Controller
     }
 
     /**
-     * Get single product
+     * Menampilkan satu produk berdasarkan ID, lengkap dengan kategori dan
+     * template desainnya.
+     * Endpoint: GET /api/v1/products/{id} (publik).
+     * Return: data produk, atau 404 "Produk tidak ditemukan".
      */
     public function show($id)
     {
@@ -81,7 +99,9 @@ class ProductController extends Controller
     }
 
     /**
-     * Get product by slug
+     * Menampilkan satu produk berdasarkan slug (URL ramah SEO).
+     * Endpoint: GET /api/v1/products/slug/{slug} (publik).
+     * Return: data produk + kategori + template desain, atau 404.
      */
     public function showBySlug($slug)
     {
@@ -95,10 +115,17 @@ class ProductController extends Controller
     }
 
     /**
-     * Create new product
+     * Membuat produk baru.
+     * Endpoint: POST /api/v1/admin/products (khusus admin).
+     * Request: kategori_id, nama, harga_dasar (wajib) dan field opsional lain
+     * (deskripsi, gambar, ukuran, bahan, tier_jumlah, dst.).
+     * Alur: validasi input -> buat slug unik dari nama -> set aktif = true ->
+     * simpan ke database.
+     * Return: produk baru beserta kategorinya, HTTP 201.
      */
     public function store(Request $request)
     {
+        // Validasi input; jika gagal otomatis respons 422
         $this->validate($request, [
             'kategori_id' => 'required|exists:categories,id',
             'nama' => 'required|string|max:255',
@@ -118,6 +145,7 @@ class ProductController extends Controller
             'ukuran_file_maks' => 'nullable|integer|min:1',
         ]);
 
+        // Ambil semua input (hanya kolom $fillable yang tersimpan)
         $data = $request->all();
         $data['slug'] = $this->generateUniqueSlug(Product::class, $request->input('nama'));
         $data['aktif'] = true;
@@ -128,7 +156,13 @@ class ProductController extends Controller
     }
 
     /**
-     * Update product
+     * Mengubah data produk.
+     * Endpoint: PUT /api/v1/admin/products/{id} (khusus admin).
+     * Request: field produk yang ingin diubah (aturan "sometimes" = hanya
+     * divalidasi bila dikirim).
+     * Alur: cari produk (404 bila tidak ada) -> validasi -> jika nama diubah,
+     * buat ulang slug unik (produk ini dikecualikan dari pengecekan) -> update.
+     * Return: produk terbaru beserta kategorinya.
      */
     public function update(Request $request, $id)
     {
@@ -138,6 +172,7 @@ class ProductController extends Controller
             return $this->errorResponse('Produk tidak ditemukan', 404);
         }
 
+        // Validasi input; jika gagal otomatis respons 422
         $this->validate($request, [
             'kategori_id' => 'sometimes|exists:categories,id',
             'nama' => 'sometimes|required|string|max:255',
@@ -160,6 +195,7 @@ class ProductController extends Controller
             'aktif' => 'nullable|boolean',
         ]);
 
+        // Ambil semua input (hanya kolom $fillable yang tersimpan)
         $data = $request->all();
 
         if ($request->has('nama')) {
@@ -172,7 +208,10 @@ class ProductController extends Controller
     }
 
     /**
-     * Delete product
+     * Menghapus produk.
+     * Endpoint: DELETE /api/v1/admin/products/{id} (khusus admin).
+     * Alur: cari produk (404 bila tidak ada) -> hapus dari database.
+     * Return: JSON sukses tanpa data.
      */
     public function destroy($id)
     {
@@ -188,7 +227,11 @@ class ProductController extends Controller
     }
 
     /**
-     * Get products by category slug
+     * Menampilkan produk aktif dalam satu kategori.
+     * Endpoint: GET /api/v1/products/category/{categorySlug} (publik).
+     * Alur: ambil produk yang kategorinya berslug tersebut (whereHas) dan
+     * aktif = true.
+     * Return: daftar produk (bisa kosong).
      */
     public function byCategory($categorySlug)
     {
@@ -203,7 +246,12 @@ class ProductController extends Controller
     }
 
     /**
-     * Search products
+     * Pencarian cepat produk (untuk kotak search / autocomplete).
+     * Endpoint: GET /api/v1/products/search?q=kata (publik).
+     * Alur: bila kata kunci kurang dari 2 karakter, langsung kembalikan hasil
+     * kosong -> cari produk aktif yang nama/deskripsi singkatnya mengandung
+     * kata kunci -> batasi 10 hasil.
+     * Return: {products, total}.
      */
     public function search(Request $request)
     {
@@ -233,18 +281,28 @@ class ProductController extends Controller
     }
 
     /**
-     * Get popular products with sales statistics
+     * Daftar produk terlaris untuk dashboard admin.
+     * Endpoint: GET /api/v1/admin/dashboard/popular-products (khusus admin).
+     * Query opsional: limit (default 5).
+     * Alur: hitung penjualan per produk dari tabel order_items (jumlah order dan
+     * total qty), urutkan dari terbanyak -> bila belum ada pesanan sama sekali,
+     * pakai produk bertanda "terlaris" sebagai cadangan -> bila ada, ambil data
+     * produknya lalu gabungkan dengan angka penjualan.
+     * Return: daftar {id, nama, slug, gambar pertama, harga_dasar, kategori,
+     * sales_count, total_sold}.
      */
     public function popularProducts(Request $request)
     {
         $limit = $request->input('limit', 5);
 
         // Get product sales count from order_items
+        // Agregasi: jumlah order & total qty terjual per produk
         $productSales = OrderItem::select('produk_id', DB::raw('COUNT(*) as order_count'), DB::raw('SUM(jumlah) as total_sold'))
             ->groupBy('produk_id')
             ->orderBy('total_sold', 'desc')
             ->limit($limit)
             ->get()
+            // Jadikan produk_id sebagai kunci agar mudah dicari
             ->keyBy('produk_id');
 
         if ($productSales->isEmpty()) {
@@ -271,6 +329,7 @@ class ProductController extends Controller
         }
 
         // Get products with sales data
+        // Ambil data produk hanya untuk ID yang ada di ranking
         $productIds = $productSales->keys()->toArray();
         $products = Product::with('category')
             ->whereIn('id', $productIds)
@@ -288,20 +347,28 @@ class ProductController extends Controller
                     'total_sold' => $sales ? $sales->total_sold : 0,
                 ];
             })
+            // Urutkan ulang karena whereIn tidak menjaga urutan ranking
             ->sortByDesc('total_sold')
+            // Reset indeks array agar JSON berupa list
             ->values();
 
         return $this->successResponse($products);
     }
 
     /**
-     * Generate a slug, appending a random postfix if it already exists.
+     * Membuat slug unik dari nama (mis. "Kartu Nama" menjadi "kartu-nama").
+     * Parameter: $model = class model yang dicek, $nama = teks sumber,
+     * $excludeId = ID yang diabaikan (dipakai saat update agar tidak bentrok
+     * dengan dirinya sendiri).
+     * Alur: ubah nama menjadi slug -> selama slug sudah dipakai, tambahkan
+     * akhiran acak 8 karakter -> kembalikan slug yang belum terpakai.
      */
     private function generateUniqueSlug(string $model, string $nama, $excludeId = null): string
     {
         $base = Str::slug($nama);
         $slug = $base;
 
+        // Ulangi sampai slug belum dipakai produk lain
         while ($model::where('slug', $slug)->when($excludeId, fn ($q) => $q->where('id', '!=', $excludeId))->exists()) {
             $slug = $base . '-' . Str::lower(Str::random(8));
         }

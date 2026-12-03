@@ -8,10 +8,25 @@ use Illuminate\Support\Facades\Hash;
 use Firebase\JWT\JWT;
 use Firebase\JWT\Key;
 
+/**
+ * AuthController
+ *
+ * Mengurus autentikasi: registrasi, login (pelanggan & admin), profil, ganti/reset password,
+ * dan pembuatan token JWT. Token dikirim client pada header Authorization: Bearer <token>
+ * lalu diverifikasi oleh middleware 'auth' yang mengisi $request->auth.
+ */
 class AuthController extends Controller
 {
     /**
-     * Register new user
+     * Mendaftarkan akun pelanggan baru.
+     *
+     * Endpoint: POST /api/v1/auth/register (publik)
+     * Body: nama, email (unik), password (min 6, + password_confirmation), telepon (opsional).
+     *
+     * Alur: validasi -> simpan user (password di-hash, peran 'customer', aktif) -> buat token JWT.
+     *
+     * @param  Request $request
+     * @return \Illuminate\Http\JsonResponse  user + token (201), atau 422 jika validasi gagal
      */
     public function register(Request $request)
     {
@@ -22,6 +37,7 @@ class AuthController extends Controller
             'telepon' => 'nullable|string',
         ]);
 
+        // Password tidak pernah disimpan polos, selalu di-hash (bcrypt)
         $user = User::create([
             'nama' => $request->input('nama'),
             'email' => $request->input('email'),
@@ -40,7 +56,16 @@ class AuthController extends Controller
     }
 
     /**
-     * Login user
+     * Login pelanggan.
+     *
+     * Endpoint: POST /api/v1/auth/login (publik)
+     * Body: email, password.
+     *
+     * Alur: validasi -> cari user by email -> cocokkan password dengan hash -> pastikan akun aktif
+     * -> buat token JWT.
+     *
+     * @param  Request $request
+     * @return \Illuminate\Http\JsonResponse  user + token; 401 jika email/password salah, 403 jika nonaktif
      */
     public function login(Request $request)
     {
@@ -68,7 +93,15 @@ class AuthController extends Controller
     }
 
     /**
-     * Admin login
+     * Login khusus admin.
+     *
+     * Endpoint: POST /api/v1/auth/admin/login (publik)
+     * Body: email, password.
+     *
+     * Alur: sama dengan login(), ditambah cek peran admin/super_admin lewat isAdmin().
+     *
+     * @param  Request $request
+     * @return \Illuminate\Http\JsonResponse  user + token; 401 salah kredensial, 403 bukan admin / nonaktif
      */
     public function adminLogin(Request $request)
     {
@@ -83,6 +116,7 @@ class AuthController extends Controller
             return $this->errorResponse('Email atau password salah', 401);
         }
 
+        // Cek role: hanya admin/super_admin yang boleh masuk panel admin
         if (!$user->isAdmin()) {
             return $this->errorResponse('Anda tidak memiliki akses admin', 403);
         }
@@ -100,7 +134,14 @@ class AuthController extends Controller
     }
 
     /**
-     * Get current user
+     * Mengambil data user yang sedang login beserta daftar alamatnya.
+     *
+     * Endpoint: GET /api/v1/auth/me (middleware: auth)
+     *
+     * Alur: ambil user dari $request->auth (diisi middleware dari token) -> load relasi addresses.
+     *
+     * @param  Request $request
+     * @return \Illuminate\Http\JsonResponse  data user, atau 401
      */
     public function me(Request $request)
     {
@@ -114,7 +155,15 @@ class AuthController extends Controller
     }
 
     /**
-     * Update profile
+     * Memperbarui profil user yang login.
+     *
+     * Endpoint: PUT /api/v1/auth/profile (middleware: auth)
+     * Body: nama, telepon, foto_profil (semua opsional).
+     *
+     * Alur: validasi -> update hanya field yang diizinkan (only) agar peran/email tidak bisa diubah.
+     *
+     * @param  Request $request
+     * @return \Illuminate\Http\JsonResponse  user terbaru, atau 401
      */
     public function updateProfile(Request $request)
     {
@@ -136,7 +185,15 @@ class AuthController extends Controller
     }
 
     /**
-     * Change password
+     * Mengganti password user yang login.
+     *
+     * Endpoint: PUT /api/v1/auth/password (middleware: auth)
+     * Body: current_password, password (min 6), password_confirmation.
+     *
+     * Alur: validasi -> cek password lama cocok -> simpan hash password baru.
+     *
+     * @param  Request $request
+     * @return \Illuminate\Http\JsonResponse  pesan sukses, 400 jika password lama salah
      */
     public function changePassword(Request $request)
     {
@@ -162,7 +219,15 @@ class AuthController extends Controller
     }
 
     /**
-     * Reset password (no email verification, per product decision)
+     * Reset password lupa password (tanpa verifikasi email, sesuai keputusan produk).
+     *
+     * Endpoint: POST /api/v1/auth/reset-password (publik)
+     * Body: email (harus terdaftar), password (min 6), password_confirmation.
+     *
+     * Alur: validasi (email harus ada di tabel users) -> ganti password dengan hash baru.
+     *
+     * @param  Request $request
+     * @return \Illuminate\Http\JsonResponse  pesan sukses
      */
     public function resetPassword(Request $request)
     {
@@ -179,7 +244,14 @@ class AuthController extends Controller
     }
 
     /**
-     * Logout (just for API consistency, actual logout handled on client)
+     * Logout.
+     *
+     * Endpoint: POST /api/v1/auth/logout (middleware: auth)
+     *
+     * JWT bersifat stateless, jadi server tidak menyimpan sesi; client cukup menghapus token.
+     * Method ini hanya mengembalikan respons agar API konsisten.
+     *
+     * @return \Illuminate\Http\JsonResponse  pesan sukses
      */
     public function logout()
     {
@@ -187,7 +259,13 @@ class AuthController extends Controller
     }
 
     /**
-     * Generate JWT token
+     * Membuat token JWT untuk user (method internal/private).
+     *
+     * Payload: iss (penerbit), sub (id user), iat (waktu dibuat), exp (kedaluwarsa 7 hari),
+     * dan data user (id, email, peran). Ditandatangani HS256 dengan JWT_SECRET dari file .env.
+     *
+     * @param  \App\Models\User $user
+     * @return string  token JWT
      */
     private function generateToken($user)
     {

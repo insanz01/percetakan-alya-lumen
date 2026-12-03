@@ -7,10 +7,27 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 
+/**
+ * Controller untuk pesan dari formulir "Hubungi Kami".
+ * - Publik : pengunjung mengirim pesan (submit).
+ * - Admin  : melihat, mencari, mengubah status, menghapus, dan melihat statistik pesan
+ *            (prefix /admin, middleware auth + admin).
+ * Status pesan: new -> read -> replied -> archived.
+ */
 class ContactController extends Controller
 {
     /**
-     * Submit contact form (Public)
+     * Menerima pesan dari formulir kontak (Publik).
+     *
+     * Endpoint: POST /contact
+     * Request body: nama, email, subjek, pesan (wajib; pesan 20-5000 karakter), telepon (opsional).
+     *
+     * Alur:
+     * 1. Validasi input.
+     * 2. Simpan ke tabel contact_messages dengan status awal 'new'.
+     * 3. Kembalikan ID pesan (notifikasi email ke admin belum dibuat, lihat TODO).
+     *
+     * Return: JSON sukses berisi id pesan.
      */
     public function submit(Request $request): JsonResponse
     {
@@ -19,6 +36,7 @@ class ContactController extends Controller
             'email' => 'required|email|max:255',
             'telepon' => 'nullable|string|max:20',
             'subjek' => 'required|string|max:255',
+            // min 20 karakter mencegah pesan asal-asalan/spam
             'pesan' => 'required|string|min:20|max:5000',
         ]);
 
@@ -39,7 +57,16 @@ class ContactController extends Controller
     }
 
     /**
-     * Get all messages (Admin)
+     * Menampilkan daftar pesan masuk (Admin).
+     *
+     * Endpoint: GET /admin/contact-messages
+     * Query opsional: status (new/read/replied/archived), search (nama/email/subjek),
+     *   sort_by, sort_dir, per_page (default 15).
+     *
+     * Alur: bangun query -> filter status -> pencarian -> urutkan (default terbaru)
+     * -> paginasi -> susun respons data + meta halaman.
+     *
+     * Return: JSON berisi data (array pesan) dan meta (current_page, last_page, per_page, total).
      */
     public function index(Request $request): JsonResponse
     {
@@ -50,7 +77,7 @@ class ContactController extends Controller
             $query->where('status', $request->input('status'));
         }
 
-        // Search
+        // Search (nama, email, atau subjek mengandung kata kunci)
         if ($request->has('search')) {
             $search = $request->input('search');
             $query->where(function ($q) use ($search) {
@@ -82,7 +109,15 @@ class ContactController extends Controller
     }
 
     /**
-     * Get single message (Admin)
+     * Menampilkan detail satu pesan (Admin).
+     *
+     * Endpoint: GET /admin/contact-messages/{id}
+     * Parameter: $id = UUID pesan.
+     *
+     * Alur: cari pesan (404 jika tidak ada) -> otomatis tandai 'read' bila masih 'new'
+     * -> kirim datanya.
+     *
+     * Return: JSON sukses berisi pesan, atau error 404.
      */
     public function show(string $id): JsonResponse
     {
@@ -92,14 +127,27 @@ class ContactController extends Controller
             return $this->error('Message not found', 404);
         }
 
-        // Mark as read
+        // Mark as read (hanya mengubah jika status masih 'new')
         $message->markAsRead();
 
         return $this->success($message);
     }
 
     /**
-     * Update message status (Admin)
+     * Mengubah status pesan dan catatan admin (Admin).
+     *
+     * Endpoint: PUT /admin/contact-messages/{id}/status
+     * Parameter: $id = UUID pesan. Request body: status (new/read/replied/archived),
+     *   catatan_admin (opsional, maks 1000 karakter).
+     *
+     * Alur:
+     * 1. Validasi (status harus salah satu dari 4 nilai yang diizinkan).
+     * 2. Cari pesan, 404 jika tidak ada.
+     * 3. Siapkan data update: status, plus catatan_admin bila dikirim.
+     * 4. Jika status 'replied', isi dibalas_pada dengan waktu sekarang.
+     * 5. Simpan.
+     *
+     * Return: JSON sukses berisi pesan terbaru.
      */
     public function updateStatus(Request $request, string $id): JsonResponse
     {
@@ -120,6 +168,7 @@ class ContactController extends Controller
             $updateData['catatan_admin'] = $request->input('catatan_admin');
         }
 
+        // Catat waktu balasan hanya saat status diubah menjadi 'replied'
         if ($request->input('status') === 'replied') {
             $updateData['dibalas_pada'] = Carbon::now();
         }
@@ -130,7 +179,14 @@ class ContactController extends Controller
     }
 
     /**
-     * Delete message (Admin)
+     * Menghapus pesan (Admin).
+     *
+     * Endpoint: DELETE /admin/contact-messages/{id}
+     * Parameter: $id = UUID pesan.
+     *
+     * Alur: cari pesan (404 jika tidak ada) -> hapus.
+     *
+     * Return: JSON sukses (data null) atau error 404.
      */
     public function destroy(string $id): JsonResponse
     {
@@ -146,7 +202,15 @@ class ContactController extends Controller
     }
 
     /**
-     * Get message statistics (Admin)
+     * Menampilkan statistik jumlah pesan (Admin, untuk dashboard).
+     *
+     * Endpoint: GET /admin/contact-messages/stats
+     * Request: tidak ada parameter.
+     *
+     * Alur: hitung total, jumlah per status, pesan hari ini, dan pesan minggu ini
+     * (dari awal sampai akhir minggu berjalan).
+     *
+     * Return: JSON berisi total, new, read, replied, archived, today, this_week.
      */
     public function statistics(): JsonResponse
     {
@@ -156,6 +220,7 @@ class ContactController extends Controller
             'read' => ContactMessage::where('status', 'read')->count(),
             'replied' => ContactMessage::where('status', 'replied')->count(),
             'archived' => ContactMessage::where('status', 'archived')->count(),
+            // whereDate membandingkan tanggalnya saja (jam diabaikan)
             'today' => ContactMessage::whereDate('created_at', Carbon::today())->count(),
             'this_week' => ContactMessage::whereBetween('created_at', [
                 Carbon::now()->startOfWeek(),

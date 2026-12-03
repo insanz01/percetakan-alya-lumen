@@ -7,13 +7,29 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 
+/**
+ * UserController
+ *
+ * Manajemen data pelanggan/user oleh admin: daftar, detail, ubah, hapus, dan statistik dashboard.
+ * Semua route-nya berada di grup /api/v1/admin/* (middleware auth + admin).
+ */
 class UserController extends Controller
 {
     /**
-     * Get all users (customers)
+     * Daftar user (default hanya pelanggan) dengan filter, pencarian, dan sorting.
+     *
+     * Endpoint: GET /api/v1/admin/customers
+     * Query opsional: peran, active, search (nama/email/telepon), sort_by, sort_dir, per_page.
+     *
+     * Alur: query user + alamat + jumlah pesanan -> filter -> urutkan ->
+     * jika ada per_page pakai paginasi, jika tidak kembalikan semua data.
+     *
+     * @param  Request $request
+     * @return \Illuminate\Http\JsonResponse  daftar user (dengan meta bila dipaginasi)
      */
     public function index(Request $request)
     {
+        // withCount('orders') menambah kolom orders_count (jumlah pesanan per user)
         $query = User::with('addresses')->withCount('orders');
 
         // Filter by role
@@ -54,7 +70,12 @@ class UserController extends Controller
     }
 
     /**
-     * Get single user
+     * Detail satu user beserta alamat dan pesanannya.
+     *
+     * Endpoint: GET /api/v1/admin/customers/{id}
+     *
+     * @param  string $id  ID user
+     * @return \Illuminate\Http\JsonResponse  data user, atau 404 bila tidak ada
      */
     public function show($id)
     {
@@ -68,7 +89,15 @@ class UserController extends Controller
     }
 
     /**
-     * Create new user
+     * Membuat user baru (oleh admin).
+     *
+     * Endpoint: belum didaftarkan di routes/web.php (saat ini tidak bisa diakses lewat API).
+     * Body: nama, email (unik), password (min 6), telepon, peran (customer/admin/super_admin).
+     *
+     * Alur: validasi -> simpan user dengan password ter-hash, peran default 'customer'.
+     *
+     * @param  Request $request
+     * @return \Illuminate\Http\JsonResponse  user baru (201)
      */
     public function store(Request $request)
     {
@@ -93,7 +122,17 @@ class UserController extends Controller
     }
 
     /**
-     * Update user
+     * Memperbarui data user (oleh admin).
+     *
+     * Endpoint: PUT /api/v1/admin/customers/{id}
+     * Body (opsional): nama, email, telepon, aktif, password.
+     *
+     * Alur: cari user -> validasi (email unik, kecuali milik user ini sendiri) ->
+     * ambil field yang diizinkan -> hash password bila diisi -> update.
+     *
+     * @param  Request $request
+     * @param  string  $id  ID user
+     * @return \Illuminate\Http\JsonResponse  user terbaru, atau 404
      */
     public function update(Request $request, $id)
     {
@@ -112,6 +151,7 @@ class UserController extends Controller
 
         $data = $request->only(['nama', 'email', 'telepon', 'aktif']);
 
+        // Password hanya diganti jika diisi
         if ($request->has('password') && $request->input('password')) {
             $data['password'] = Hash::make($request->input('password'));
         }
@@ -122,7 +162,12 @@ class UserController extends Controller
     }
 
     /**
-     * Delete user
+     * Menghapus user.
+     *
+     * Endpoint: DELETE /api/v1/admin/customers/{id}
+     *
+     * @param  string $id  ID user
+     * @return \Illuminate\Http\JsonResponse  pesan sukses, atau 404
      */
     public function destroy($id)
     {
@@ -138,7 +183,13 @@ class UserController extends Controller
     }
 
     /**
-     * Get user statistics
+     * Statistik pelanggan untuk dashboard admin.
+     *
+     * Endpoint: GET /api/v1/admin/dashboard/customers
+     *
+     * Alur: hitung total pelanggan, pelanggan aktif, dan pelanggan baru bulan ini.
+     *
+     * @return \Illuminate\Http\JsonResponse  array statistik
      */
     public function statistics()
     {

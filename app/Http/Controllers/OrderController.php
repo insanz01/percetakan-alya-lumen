@@ -12,13 +12,30 @@ use App\Services\ShippingCalculator;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 
+/**
+ * OrderController
+ *
+ * Mengelola pesanan (order) percetakan: pelanggan membuat & melihat pesanan,
+ * admin melihat daftar, mengubah status pesanan/pembayaran, dan statistik dashboard.
+ * Model terkait: Order, OrderItem, Product, Promo, ShippingAddress, UploadedFile.
+ */
 class OrderController extends Controller
 {
     /**
-     * Get all orders (admin)
+     * Daftar semua pesanan (khusus admin), dengan filter, pencarian, sorting, dan paginasi.
+     *
+     * Endpoint: GET /api/v1/admin/orders (middleware: auth + admin)
+     * Query opsional: status, status_bayar, pengguna_id, search (nomor pesanan / nama / email),
+     * start_date, end_date, sort_by (default created_at), sort_dir (default desc), per_page (default 15).
+     *
+     * Alur: bangun query dasar -> tambahkan filter yang dikirim -> urutkan -> paginasi.
+     *
+     * @param  Request $request
+     * @return \Illuminate\Http\JsonResponse  JSON data + meta paginasi
      */
     public function index(Request $request)
     {
+        // Eager loading: ambil relasi user & item+produk sekaligus agar tidak N+1 query
         $query = Order::with(['user', 'items.product']);
 
         // Filter by status
@@ -36,7 +53,7 @@ class OrderController extends Controller
             $query->where('pengguna_id', $request->input('pengguna_id'));
         }
 
-        // Search by order number
+        // Search by order number (atau nama/email pelanggan lewat relasi user)
         if ($request->has('search')) {
             $search = $request->input('search');
             $query->where(function ($q) use ($search) {
@@ -48,7 +65,7 @@ class OrderController extends Controller
             });
         }
 
-        // Date range
+        // Date range (berdasarkan tanggal pesanan dibuat)
         if ($request->has('start_date')) {
             $query->whereDate('created_at', '>=', $request->input('start_date'));
         }
@@ -69,7 +86,14 @@ class OrderController extends Controller
     }
 
     /**
-     * Get single order
+     * Detail satu pesanan berdasarkan ID.
+     *
+     * Endpoint: GET /api/v1/orders/{id} (middleware: auth)
+     *
+     * Alur: cari pesanan beserta user, item+produk, dan alamat kirim; jika tidak ada balas 404.
+     *
+     * @param  string $id  ID (UUID) pesanan
+     * @return \Illuminate\Http\JsonResponse  data pesanan, atau 404 bila tidak ditemukan
      */
     public function show($id)
     {
@@ -83,7 +107,14 @@ class OrderController extends Controller
     }
 
     /**
-     * Get order by order number
+     * Detail pesanan berdasarkan nomor pesanan (mis. ORD-20260101-AB12).
+     *
+     * Endpoint: GET /api/v1/orders/number/{orderNumber} (middleware: auth)
+     *
+     * Alur: sama seperti show(), tetapi mencari pada kolom nomor_pesanan.
+     *
+     * @param  string $orderNumber  nomor pesanan
+     * @return \Illuminate\Http\JsonResponse  data pesanan, atau 404 bila tidak ditemukan
      */
     public function showByOrderNumber($orderNumber)
     {
@@ -99,7 +130,27 @@ class OrderController extends Controller
     }
 
     /**
-     * Create new order
+     * Membuat pesanan baru (checkout) oleh pelanggan yang login.
+     *
+     * Endpoint: POST /api/v1/orders (middleware: auth)
+     * Body: alamat_pengiriman_id, metode_pengiriman_id (mis. "jne_reg"), metode_pembayaran,
+     * tipe_pembayaran, kode_promo, bukti_transfer_file_id, items[] (produk_id, jumlah, ukuran_id,
+     * bahan_id, sisi_cetak_id, finishing_ids, lebar_kustom, tinggi_kustom).
+     *
+     * Alur:
+     * 1. Validasi input.
+     * 2. Pastikan alamat milik user yang login.
+     * 3. Untuk tiap item: hitung harga satuan di server (harga tier jumlah x ukuran x sisi cetak
+     *    + bahan + finishing, lalu kurangi promo produk), akumulasi subtotal dan berat.
+     * 4. Hitung ongkir dari penyedia/layanan, berat (kg), dan provinsi tujuan.
+     * 5. Validasi kode promo & hitung diskon.
+     * 6. total = subtotal + ongkir - diskon; simpan Order, tautkan bukti transfer, simpan OrderItem,
+     *    tambah pemakaian promo.
+     *
+     * Catatan: harga dari client TIDAK dipercaya, semua dihitung ulang di server (anti manipulasi harga).
+     *
+     * @param  Request $request
+     * @return \Illuminate\Http\JsonResponse  pesanan + item + alamat (201), atau error 422
      */
     public function store(Request $request)
     {
@@ -121,6 +172,7 @@ class OrderController extends Controller
             'items.*.tinggi_kustom' => 'nullable|integer|min:1',
         ]);
 
+        // Cek kepemilikan alamat.
         // The address must belong to the authenticated user — never trust it
         // just because the id exists in the table.
         $address = ShippingAddress::where('pengguna_id', $request->auth->id)
@@ -145,16 +197,19 @@ class OrderController extends Controller
 
             $jumlah = (int) $item['jumlah'];
 
+            // Harga dasar per unit: pilih tier harga yang sesuai jumlah (grosir semakin banyak semakin murah)
             $tiers = $product->tier_jumlah ?? [];
             $tier = collect($tiers)->first(
                 fn ($t) => $jumlah >= $t['minQty'] && $jumlah <= $t['maxQty']
             );
             $baseUnitPrice = $tier['pricePerUnit'] ?? ($tiers[0]['pricePerUnit'] ?? $product->harga_dasar);
 
+            // Pengali harga berdasarkan ukuran yang dipilih
             $sizes = $product->ukuran ?? [];
             $size = collect($sizes)->firstWhere('id', $item['ukuran_id'] ?? null);
             $sizeMultiplier = $size['priceMultiplier'] ?? 1;
 
+            // Ukuran kustom: pengali = luas kustom / luas ukuran dasar (minimal 1)
             if (
                 $size && str_contains(strtolower($size['name'] ?? ''), 'custom')
                 && !empty($item['lebar_kustom']) && !empty($item['tinggi_kustom'])
@@ -165,14 +220,17 @@ class OrderController extends Controller
                 $sizeMultiplier = max(1, $customArea / $baseArea);
             }
 
+            // Bahan: harga tambahan per unit
             $materials = $product->bahan ?? [];
             $material = collect($materials)->firstWhere('id', $item['bahan_id'] ?? null);
             $materialPrice = $material['pricePerUnit'] ?? 0;
 
+            // Sisi cetak (satu/dua sisi): pengali harga
             $printSides = $product->sisi_cetak ?? [];
             $printSide = collect($printSides)->firstWhere('id', $item['sisi_cetak_id'] ?? null);
             $printSideMultiplier = $printSide['priceMultiplier'] ?? 1;
 
+            // Finishing: jumlahkan harga semua finishing yang dipilih
             $finishingIds = $item['finishing_ids'] ?? [];
             $finishingTotal = 0;
             $finishingNames = [];
@@ -183,8 +241,10 @@ class OrderController extends Controller
                 }
             }
 
+            // Rumus harga satuan
             $unitPrice = ($baseUnitPrice * $sizeMultiplier * $printSideMultiplier) + $materialPrice + $finishingTotal;
 
+            // Potongan promo bawaan produk (persen)
             if ($product->promo && $product->persen_promo) {
                 $unitPrice -= $unitPrice * ($product->persen_promo / 100);
             }
@@ -193,6 +253,7 @@ class OrderController extends Controller
             $subtotal += $totalPrice;
             $totalWeightGrams += ($product->berat_per_pcs ?? 0) * $jumlah;
 
+            // Simpan data item (termasuk snapshot nama ukuran/bahan) untuk dibuat setelah Order ada
             $itemsData[] = [
                 'produk_id' => $product->id,
                 'ukuran_id' => $item['ukuran_id'] ?? null,
@@ -215,6 +276,7 @@ class OrderController extends Controller
 
         // Re-quote the shipping cost server-side from the id the client picked
         // (e.g. "jne_reg") — never trust a client-supplied amount.
+        // Berat dibulatkan ke atas dalam kg, minimal 1 kg
         $weightKg = max(1, ceil($totalWeightGrams / 1000));
         [$providerCode, $serviceCode] = array_pad(
             explode('_', $request->input('metode_pengiriman_id'), 2),
@@ -251,8 +313,10 @@ class OrderController extends Controller
             $diskon = $promo->calculateDiscount($subtotal);
         }
 
+        // Total akhir yang harus dibayar
         $total = $subtotal + $biayaKirim - $diskon;
 
+        // Simpan pesanan; status awal menunggu pembayaran, batas bayar 24 jam
         $order = Order::create([
             'nomor_pesanan' => Order::generateOrderNumber(),
             'pengguna_id' => $request->auth->id,
@@ -271,12 +335,14 @@ class OrderController extends Controller
             'catatan' => $request->input('catatan'),
         ]);
 
+        // Tautkan file bukti transfer (hanya milik user ini) ke pesanan
         if ($request->filled('bukti_transfer_file_id')) {
             UploadedFile::where('id', $request->input('bukti_transfer_file_id'))
                 ->where('pengguna_id', $request->auth->id)
                 ->update(['terkait_id' => $order->id, 'terkait_tipe' => 'order']);
         }
 
+        // Simpan tiap item pesanan
         foreach ($itemsData as $data) {
             OrderItem::create(array_merge($data, [
                 'pesanan_id' => $order->id,
@@ -284,6 +350,7 @@ class OrderController extends Controller
             ]));
         }
 
+        // Catat pemakaian promo
         if ($promo) {
             $promo->increment('jumlah_penggunaan');
         }
@@ -296,7 +363,17 @@ class OrderController extends Controller
     }
 
     /**
-     * Update order status
+     * Mengubah status alur pesanan (admin), sekaligus status semua item-nya.
+     *
+     * Endpoint: PUT /api/v1/admin/orders/{id}/status (middleware: auth + admin)
+     * Body: status (pending_payment, payment_verified, file_verification, file_rejected,
+     * in_production, finishing, shipped, delivered, cancelled), nomor_resi (opsional).
+     *
+     * Alur: cari pesanan -> validasi status -> set status order & item -> simpan nomor resi bila ada.
+     *
+     * @param  Request $request
+     * @param  string  $id  ID pesanan
+     * @return \Illuminate\Http\JsonResponse  pesanan + item terbaru, atau 404
      */
     public function updateStatus(Request $request, $id)
     {
@@ -312,7 +389,7 @@ class OrderController extends Controller
 
         $order->status = $request->input('status');
 
-        // Update items status too
+        // Update items status too (status item mengikuti status pesanan)
         $order->items()->update(['status' => $request->input('status')]);
 
         if ($request->has('nomor_resi')) {
@@ -325,7 +402,17 @@ class OrderController extends Controller
     }
 
     /**
-     * Update payment status
+     * Mengubah status pembayaran (admin).
+     *
+     * Endpoint: PUT /api/v1/admin/orders/{id}/payment-status (middleware: auth + admin)
+     * Body: status_bayar (pending, paid, expired, refunded).
+     *
+     * Alur: cari pesanan -> validasi -> set status_bayar. Jika "paid", catat waktu bayar dan
+     * otomatis ubah status pesanan menjadi payment_verified.
+     *
+     * @param  Request $request
+     * @param  string  $id  ID pesanan
+     * @return \Illuminate\Http\JsonResponse  pesanan terbaru, atau 404
      */
     public function updatePaymentStatus(Request $request, $id)
     {
@@ -352,7 +439,14 @@ class OrderController extends Controller
     }
 
     /**
-     * Get orders for the currently authenticated user
+     * Riwayat pesanan milik user yang sedang login.
+     *
+     * Endpoint: GET /api/v1/my-orders (middleware: auth)
+     *
+     * Alur: ambil pesanan dengan pengguna_id = id user login (dari token JWT), terbaru lebih dulu.
+     *
+     * @param  Request $request
+     * @return \Illuminate\Http\JsonResponse  daftar pesanan beserta item & produk
      */
     public function userOrders(Request $request)
     {
@@ -365,7 +459,14 @@ class OrderController extends Controller
     }
 
     /**
-     * Get order statistics (admin dashboard)
+     * Statistik pesanan & pendapatan untuk dashboard admin.
+     *
+     * Endpoint: GET /api/v1/admin/dashboard/stats (middleware: auth + admin)
+     *
+     * Alur: hitung jumlah pesanan (total, hari ini, bulan ini, per status) dan
+     * pendapatan (hanya pesanan status_bayar "paid") menggunakan count() dan sum().
+     *
+     * @return \Illuminate\Http\JsonResponse  array statistik
      */
     public function statistics()
     {
@@ -388,7 +489,16 @@ class OrderController extends Controller
     }
 
     /**
-     * Get recent orders for dashboard
+     * Daftar pesanan terbaru untuk dashboard admin (versi ringkas).
+     *
+     * Endpoint: GET /api/v1/admin/dashboard/recent-orders (middleware: auth + admin)
+     * Query opsional: limit (default 10).
+     *
+     * Alur: ambil pesanan terbaru -> ubah (map) tiap pesanan menjadi array ringkas
+     * (pelanggan, produk item pertama, jumlah item, total, status).
+     *
+     * @param  Request $request
+     * @return \Illuminate\Http\JsonResponse  daftar ringkasan pesanan
      */
     public function recentOrders(Request $request)
     {

@@ -6,14 +6,31 @@ use App\Models\Setting;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 
+/**
+ * Controller untuk pengaturan toko/situs (tabel settings, pola key-value).
+ * - Publik : publicSettings (hanya data aman untuk pengunjung).
+ * - Admin  : melihat dan mengubah pengaturan (prefix /admin, middleware auth + admin).
+ * Konversi tipe data (boolean/json/integer) ditangani model Setting.
+ */
 class SettingController extends Controller
 {
     /**
-     * Get all settings (Public - limited)
+     * Menampilkan pengaturan yang boleh dilihat publik.
+     *
+     * Endpoint: GET /settings/public
+     * Request: tidak ada parameter.
+     *
+     * Alur:
+     * 1. Ambil hanya kunci pada daftar putih $publicKeys (info toko: nama, kontak, alamat).
+     * 2. Ubah ke array kunci => nilai (nilai dikonversi sesuai tipe oleh Setting::getValue).
+     * 3. Gabungkan seluruh grup 'content' (isi situs: hero, FAQ, footer, dll).
+     *
+     * Return: JSON sukses berisi array kunci => nilai.
      */
     public function publicSettings(): JsonResponse
     {
         // Only return public-safe settings
+        // (daftar putih: kunci lain, mis. pengaturan internal, tidak ikut keluar)
         $publicKeys = [
             'store_name',
             'store_tagline',
@@ -39,7 +56,15 @@ class SettingController extends Controller
     }
 
     /**
-     * Get all settings (Admin)
+     * Menampilkan semua pengaturan, dikelompokkan per grup (Admin).
+     *
+     * Endpoint: GET /admin/settings
+     * Request: tidak ada parameter.
+     *
+     * Alur: ambil semua setting -> groupBy kolom 'grup' -> untuk tiap setting simpan
+     * nilai (sudah dikonversi tipe) dan tipenya.
+     *
+     * Return: JSON berbentuk { grup: { kunci: { nilai, tipe } } }.
      */
     public function index(): JsonResponse
     {
@@ -60,7 +85,14 @@ class SettingController extends Controller
     }
 
     /**
-     * Get settings by group
+     * Menampilkan pengaturan berdasarkan grup (Admin).
+     *
+     * Endpoint: GET /admin/settings/group/{group}
+     * Parameter: $group = nama grup (mis. 'content', 'general').
+     *
+     * Alur: panggil Setting::getByGroup().
+     *
+     * Return: JSON sukses berisi array kunci => nilai.
      */
     public function byGroup(string $group): JsonResponse
     {
@@ -69,7 +101,14 @@ class SettingController extends Controller
     }
 
     /**
-     * Get single setting
+     * Menampilkan satu pengaturan berdasarkan kunci (Admin).
+     *
+     * Endpoint: GET /admin/settings/{key}
+     * Parameter: $key = kunci pengaturan (mis. 'store_name').
+     *
+     * Alur: cari berdasarkan kolom kunci (404 jika tidak ada) -> kirim kunci, nilai, tipe, grup.
+     *
+     * Return: JSON sukses berisi detail setting, atau error 404.
      */
     public function show(string $key): JsonResponse
     {
@@ -88,7 +127,19 @@ class SettingController extends Controller
     }
 
     /**
-     * Update settings (bulk)
+     * Mengubah banyak pengaturan sekaligus (Admin).
+     *
+     * Endpoint: PUT /admin/settings
+     * Request body: settings = array berisi item { kunci, nilai }.
+     *
+     * Alur:
+     * 1. Validasi: settings harus array, tiap item wajib punya kunci dan 'nilai'
+     *    ('present' = field harus ada, boleh kosong/false).
+     * 2. Untuk tiap item, cari setting berdasarkan kunci; kunci yang tidak ada dilewati
+     *    (tidak membuat setting baru).
+     * 3. Simpan lewat Setting::setValue dengan tipe & grup lama tetap dipertahankan.
+     *
+     * Return: JSON berisi daftar kunci yang diupdate dan jumlahnya.
      */
     public function update(Request $request): JsonResponse
     {
@@ -103,6 +154,7 @@ class SettingController extends Controller
         foreach ($request->input('settings') as $item) {
             $setting = Setting::where('kunci', $item['kunci'])->first();
 
+            // Hanya setting yang sudah ada yang boleh diubah
             if ($setting) {
                 Setting::setValue(
                     $item['kunci'],
@@ -121,7 +173,15 @@ class SettingController extends Controller
     }
 
     /**
-     * Update single setting
+     * Mengubah satu pengaturan (Admin).
+     *
+     * Endpoint: PUT /admin/settings/{key}
+     * Parameter: $key = kunci pengaturan. Request body: nilai (wajib ada).
+     *
+     * Alur: validasi -> cari setting (404 jika tidak ada) -> simpan lewat Setting::setValue
+     * dengan tipe & grup lama -> baca ulang nilainya.
+     *
+     * Return: JSON berisi kunci dan nilai terbaru.
      */
     public function updateSingle(Request $request, string $key): JsonResponse
     {
