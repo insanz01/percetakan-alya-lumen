@@ -34,12 +34,21 @@ class User extends Model implements AuthenticatableContract, AuthorizableContrac
     protected $hidden = [
         'password',
         'token_ingat_saya',
+        // Rahasia verifikasi dua langkah tidak boleh pernah keluar lewat API
+        'two_factor_secret',
+        'two_factor_recovery_codes',
+        'two_factor_last_step',
+        'two_factor_failed_attempts',
+        'two_factor_locked_until',
     ];
 
     // Konversi tipe: tanggal verifikasi email -> Carbon, aktif -> true/false
     protected $casts = [
         'email_diverifikasi_pada' => 'datetime',
         'aktif' => 'boolean',
+        'two_factor_enabled' => 'boolean',
+        'two_factor_confirmed_at' => 'datetime',
+        'two_factor_locked_until' => 'datetime',
     ];
 
     /**

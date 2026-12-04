@@ -95,6 +95,7 @@ $router->group(['prefix' => 'api/v1'], function () use ($router) {
     $router->post('/auth/register', 'AuthController@register');
     $router->post('/auth/login', 'AuthController@login');
     $router->post('/auth/admin/login', 'AuthController@adminLogin');
+    $router->post('/auth/admin/login/two-factor', 'AuthController@adminLoginTwoFactor');
     $router->post('/auth/reset-password', 'AuthController@resetPassword');
 
     // Categories (Public)
@@ -138,6 +139,12 @@ $router->group(['prefix' => 'api/v1'], function () use ($router) {
         $router->put('/auth/profile', 'AuthController@updateProfile');
         $router->put('/auth/password', 'AuthController@changePassword');
         $router->post('/auth/logout', 'AuthController@logout');
+
+        // Verifikasi dua langkah (authenticator app) untuk akun admin
+        $router->post('/auth/two-factor/setup', 'TwoFactorController@setup');
+        $router->post('/auth/two-factor/enable', 'TwoFactorController@enable');
+        $router->post('/auth/two-factor/disable', 'TwoFactorController@disable');
+        $router->post('/auth/two-factor/recovery-codes', 'TwoFactorController@recoveryCodes');
 
         // User Orders
         $router->get('/my-orders', 'OrderController@userOrders');
@@ -195,6 +202,8 @@ $router->group(['prefix' => 'api/v1'], function () use ($router) {
         $router->get('/customers', 'UserController@index');
         // Membuat akun (termasuk admin/staff): khusus super admin
         $router->post('/customers', ['middleware' => 'superadmin', 'uses' => 'UserController@store']);
+        // Reset 2FA akun lain (perangkat hilang): khusus super admin
+        $router->post('/customers/{id}/two-factor/reset', ['middleware' => 'superadmin', 'uses' => 'TwoFactorController@reset']);
         $router->get('/customers/{id}', 'UserController@show');
         $router->put('/customers/{id}', 'UserController@update');
         $router->delete('/customers/{id}', 'UserController@destroy');

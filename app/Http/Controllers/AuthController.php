@@ -3,7 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\TwoFactorService;
 use App\Support\JwtSecret;
+use App\Support\TwoFactorChallenge;
+use App\Support\TwoFactorException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Firebase\JWT\JWT;
@@ -85,6 +88,12 @@ class AuthController extends Controller
             return $this->errorResponse('Akun Anda tidak aktif', 403);
         }
 
+        // Akun dengan verifikasi dua langkah wajib lewat login admin (yang meminta kode);
+        // jika tidak, jalur ini akan melewati 2FA.
+        if ($user->two_factor_enabled) {
+            return $this->errorResponse('Akun ini dilindungi verifikasi dua langkah. Masuk melalui halaman login admin.', 403);
+        }
+
         $token = $this->generateToken($user);
 
         return $this->successResponse([
@@ -126,11 +135,50 @@ class AuthController extends Controller
             return $this->errorResponse('Akun Anda tidak aktif', 403);
         }
 
+        // Password benar tetapi 2FA aktif: belum ada token akses, hanya tantangan berumur 5 menit
+        if ($user->two_factor_enabled) {
+            return $this->successResponse([
+                'two_factor_required' => true,
+                'challenge_token' => TwoFactorChallenge::issue($user->id),
+            ], 'Verifikasi dua langkah diperlukan');
+        }
+
         $token = $this->generateToken($user);
 
         return $this->successResponse([
             'user' => $user,
             'token' => $token,
+        ], 'Login berhasil');
+    }
+
+    /**
+     * Langkah kedua login admin: tukar token tantangan + kode (TOTP 6 digit atau kode pemulihan) dengan token akses.
+     *
+     * Endpoint: POST /api/v1/auth/admin/login/two-factor
+     * Body: challenge_token, code
+     */
+    public function adminLoginTwoFactor(Request $request, TwoFactorService $twoFactor)
+    {
+        $this->validate($request, [
+            'challenge_token' => 'required|string',
+            'code' => 'required|string|max:32',
+        ]);
+
+        try {
+            $user = User::find(TwoFactorChallenge::userId($request->input('challenge_token')));
+
+            if (!$user || !$user->isAdmin() || !$user->aktif || !$user->two_factor_enabled) {
+                throw new TwoFactorException('Sesi verifikasi tidak valid.', 401);
+            }
+
+            $twoFactor->verifyLogin($user, $request->input('code'));
+        } catch (TwoFactorException $e) {
+            return $this->errorResponse($e->getMessage(), $e->status);
+        }
+
+        return $this->successResponse([
+            'user' => $user,
+            'token' => $this->generateToken($user),
         ], 'Login berhasil');
     }
 
@@ -238,6 +286,13 @@ class AuthController extends Controller
         ]);
 
         $user = User::where('email', $request->input('email'))->first();
+
+        // Endpoint ini tidak memakai token/OTP: akun admin TIDAK boleh direset lewat sini
+        // (siapa pun yang tahu emailnya bisa mengambil alih). Admin mengganti password lewat menu akun.
+        if ($user->isAdmin()) {
+            return $this->errorResponse('Akun admin tidak dapat direset lewat fitur ini. Hubungi super admin.', 403);
+        }
+
         $user->password = Hash::make($request->input('password'));
         $user->save();
 

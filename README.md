@@ -89,11 +89,48 @@ mkdir -p database && cp ~/database.sqlite.bak database/database.sqlite   # 4. ke
 
 ## Checklist deploy produksi
 
-1. `.env`: `APP_ENV=production`, `APP_DEBUG=false`, `JWT_SECRET` acak >= 32 karakter, `DB_*` sesuai server.
+1. `.env`: `APP_ENV=production`, `APP_DEBUG=false`, `JWT_SECRET` acak >= 32 karakter, `APP_KEY` acak (bukan contoh), `DB_*` sesuai server.
 2. `composer install --no-dev --optimize-autoloader`
 3. `php artisan migrate --force` (jangan `db:seed` di produksi; bila sudah, ganti password akun contoh)
 4. Document root server diarahkan ke folder `public/`; folder `storage/` dan `public/uploads/` harus dapat ditulis.
 5. Uji: `GET /health` harus `200`. Jawaban `503` berarti `JWT_SECRET` belum aman.
+
+## Verifikasi dua langkah (authenticator app)
+
+Akun **admin/super admin** dapat mengaktifkan login dengan kode 6 digit dari aplikasi authenticator
+(Google Authenticator, Authy, Microsoft Authenticator, 1Password, dsb. - standar TOTP RFC 6238). Bersifat opsional per akun.
+
+**Alur login admin**
+1. `POST /api/v1/auth/admin/login` (email + password). Bila 2FA aktif, jawabannya `{ two_factor_required: true, challenge_token }`
+   (tanpa token akses; tantangan berlaku 5 menit).
+2. `POST /api/v1/auth/admin/login/two-factor` dengan `challenge_token` + `code` (6 digit TOTP **atau** salah satu kode pemulihan)
+   -> mendapat `token` akses seperti biasa.
+
+**Mengaktifkan** (sudah login): `POST /auth/two-factor/setup` (rahasia + URI `otpauth://` untuk QR) lalu `POST /auth/two-factor/enable { code }`
+-> mengembalikan 8 **kode pemulihan** (hanya tampil sekali). Mematikan atau membuat ulang kode pemulihan:
+`POST /auth/two-factor/disable` dan `/auth/two-factor/recovery-codes`, keduanya wajib `password` + `code`.
+
+**Keamanan**
+- Rahasia TOTP dienkripsi di database dengan `APP_KEY`; kode pemulihan disimpan sebagai hash dan sekali pakai.
+- 5 kode salah beruntun mengunci verifikasi akun itu 15 menit; kode TOTP yang sudah dipakai tidak berlaku lagi.
+- Token tantangan ditandatangani kunci turunan terpisah, sehingga tidak bisa dipakai sebagai token akses.
+- Akun ber-2FA ditolak di `POST /auth/login` (jalur pelanggan) agar 2FA tidak bisa dilewati.
+- `POST /auth/reset-password` (publik, tanpa token) **menolak akun admin**.
+
+**Perangkat hilang?** Super admin dapat mereset 2FA admin lain: `POST /admin/customers/{id}/two-factor/reset`
+(atau lewat menu Akun Admin). Bila super admin sendiri terkunci, jalankan di server:
+
+```bash
+php artisan admin:2fa-reset email@admin.id
+```
+
+**Setelah update ini jalankan** `php artisan migrate` (menambah kolom `two_factor_*` pada tabel `users`) dan pastikan `APP_KEY` terisi.
+
+## Menjalankan tes
+
+```bash
+vendor/bin/phpunit          # memakai phpunit.xml.dist (SQLite in-memory, tidak menyentuh database/.env asli)
+```
 
 ## API Endpoints
 
