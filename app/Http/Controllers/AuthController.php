@@ -88,6 +88,11 @@ class AuthController extends Controller
             return $this->errorResponse('Akun Anda tidak aktif', 403);
         }
 
+        // Login toko hanya untuk pelanggan; akun staf (admin/super admin) masuk lewat aplikasi admin.
+        if ($user->isAdmin()) {
+            return $this->errorResponse('Akun staf tidak dapat masuk dari toko. Gunakan aplikasi admin.', 403);
+        }
+
         // Akun dengan verifikasi dua langkah wajib lewat login admin (yang meminta kode);
         // jika tidak, jalur ini akan melewati 2FA.
         if ($user->two_factor_enabled) {
