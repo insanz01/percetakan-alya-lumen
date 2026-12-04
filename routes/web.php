@@ -156,6 +156,7 @@ $router->group(['prefix' => 'api/v1'], function () use ($router) {
 
         // Dashboard
         $router->get('/dashboard/stats', 'OrderController@statistics');
+        $router->get('/dashboard/charts', 'OrderController@charts');
         $router->get('/dashboard/customers', 'UserController@statistics');
         $router->get('/dashboard/recent-orders', 'OrderController@recentOrders');
         $router->get('/dashboard/popular-products', 'ProductController@popularProducts');
@@ -181,6 +182,8 @@ $router->group(['prefix' => 'api/v1'], function () use ($router) {
 
         // Customers Management
         $router->get('/customers', 'UserController@index');
+        // Membuat akun (termasuk admin/staff): khusus super admin
+        $router->post('/customers', ['middleware' => 'superadmin', 'uses' => 'UserController@store']);
         $router->get('/customers/{id}', 'UserController@show');
         $router->put('/customers/{id}', 'UserController@update');
         $router->delete('/customers/{id}', 'UserController@destroy');
@@ -194,11 +197,14 @@ $router->group(['prefix' => 'api/v1'], function () use ($router) {
         $router->post('/promos/{id}/increment-usage', 'PromoController@incrementUsage');
 
         // Settings Management
-        $router->get('/settings', 'SettingController@index');
-        $router->get('/settings/group/{group}', 'SettingController@byGroup');
-        $router->get('/settings/{key}', 'SettingController@show');
-        $router->put('/settings', 'SettingController@update');
-        $router->put('/settings/{key}', 'SettingController@updateSingle');
+        // Pengaturan website: khusus super admin
+        $router->group(['middleware' => 'superadmin'], function () use ($router) {
+            $router->get('/settings', 'SettingController@index');
+            $router->get('/settings/group/{group}', 'SettingController@byGroup');
+            $router->get('/settings/{key}', 'SettingController@show');
+            $router->put('/settings', 'SettingController@update');
+            $router->put('/settings/{key}', 'SettingController@updateSingle');
+        });
 
         // Contact Messages Management
         $router->get('/contact-messages', 'ContactController@index');

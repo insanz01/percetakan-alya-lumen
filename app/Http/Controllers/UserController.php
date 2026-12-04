@@ -33,7 +33,15 @@ class UserController extends Controller
         $query = User::with('addresses')->withCount('orders');
 
         // Filter by role
-        if ($request->has('peran')) {
+        // Daftar admin/staff (?staff=1 atau ?peran=admin|super_admin) hanya boleh dilihat super admin
+        if ($request->boolean('staff') || in_array($request->input('peran'), ['admin', 'super_admin'])) {
+            if ($request->auth->peran !== 'super_admin') {
+                return $this->errorResponse('Akses ditolak. Khusus super admin.', 403);
+            }
+            $request->boolean('staff')
+                ? $query->whereIn('peran', ['admin', 'super_admin'])
+                : $query->where('peran', $request->input('peran'));
+        } elseif ($request->has('peran')) {
             $query->where('peran', $request->input('peran'));
         } else {
             // Default: only customers
@@ -142,14 +150,32 @@ class UserController extends Controller
             return $this->errorResponse('User tidak ditemukan', 404);
         }
 
+        // Akun admin/staff hanya boleh diubah super admin (mencegah admin biasa mengambil alih akun super admin)
+        if ($user->peran !== 'customer' && $request->auth->peran !== 'super_admin') {
+            return $this->errorResponse('Akses ditolak. Khusus super admin.', 403);
+        }
+
         $this->validate($request, [
             'nama' => 'sometimes|required|string|max:255',
             'email' => 'sometimes|required|email|unique:users,email,' . $id,
             'telepon' => 'nullable|string',
             'aktif' => 'nullable|boolean',
+            'peran' => 'nullable|in:customer,admin,super_admin',
+            'password' => 'nullable|string|min:6',
         ]);
 
         $data = $request->only(['nama', 'email', 'telepon', 'aktif']);
+
+        // Ubah peran: hanya super admin, dan tidak boleh menurunkan/menonaktifkan akun sendiri
+        if ($request->filled('peran') && $request->input('peran') !== $user->peran) {
+            if ($request->auth->peran !== 'super_admin' || $user->id === $request->auth->id) {
+                return $this->errorResponse('Peran tidak dapat diubah.', 403);
+            }
+            $data['peran'] = $request->input('peran');
+        }
+        if ($user->id === $request->auth->id && $request->has('aktif') && !$request->boolean('aktif')) {
+            return $this->errorResponse('Tidak dapat menonaktifkan akun sendiri.', 422);
+        }
 
         // Password hanya diganti jika diisi
         if ($request->has('password') && $request->input('password')) {
@@ -169,12 +195,19 @@ class UserController extends Controller
      * @param  string $id  ID user
      * @return \Illuminate\Http\JsonResponse  pesan sukses, atau 404
      */
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
         $user = User::find($id);
 
         if (!$user) {
             return $this->errorResponse('User tidak ditemukan', 404);
+        }
+
+        if ($user->peran !== 'customer' && $request->auth->peran !== 'super_admin') {
+            return $this->errorResponse('Akses ditolak. Khusus super admin.', 403);
+        }
+        if ($user->id === $request->auth->id) {
+            return $this->errorResponse('Tidak dapat menghapus akun sendiri.', 422);
         }
 
         $user->delete();

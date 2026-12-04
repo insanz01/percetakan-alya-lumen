@@ -461,6 +461,53 @@ class OrderController extends Controller
     }
 
     /**
+     * Data grafik dashboard: omzet harian dan jumlah pesanan per status.
+     *
+     * Endpoint: GET /api/v1/admin/dashboard/charts?days=30 (middleware: auth + admin)
+     *
+     * Alur: batasi days 1..365 -> ambil pesanan sejak (hari ini - days + 1) ->
+     * omzet = total pesanan berstatus_bayar 'paid' dikelompokkan per tanggal (hari tanpa data diisi 0) ->
+     * by_status = jumlah semua pesanan dalam rentang per status.
+     *
+     * @param  Request $request  query: days (default 30)
+     * @return \Illuminate\Http\JsonResponse  { days, revenue: [{date,total,orders}], by_status: [{status,count}] }
+     */
+    public function charts(Request $request)
+    {
+        $days = max(1, min(365, (int) $request->input('days', 30)));
+        $start = Carbon::now()->startOfDay()->subDays($days - 1);
+
+        // Omzet (pesanan lunas) per tanggal
+        $paid = Order::where('status_bayar', 'paid')
+            ->where('created_at', '>=', $start)
+            ->selectRaw('DATE(created_at) as d, SUM(total) as total, COUNT(*) as n')
+            ->groupBy('d')
+            ->get()
+            ->keyBy('d');
+
+        // Isi hari yang kosong dengan 0 agar sumbu-X lengkap
+        $revenue = [];
+        for ($i = 0; $i < $days; $i++) {
+            $date = $start->copy()->addDays($i)->toDateString();
+            $row = $paid->get($date);
+            $revenue[] = [
+                'date' => $date,
+                'total' => $row ? (float) $row->total : 0,
+                'orders' => $row ? (int) $row->n : 0,
+            ];
+        }
+
+        $byStatus = Order::where('created_at', '>=', $start)
+            ->selectRaw('status, COUNT(*) as count')
+            ->groupBy('status')
+            ->orderByDesc('count')
+            ->get()
+            ->map(fn ($r) => ['status' => $r->status, 'count' => (int) $r->count]);
+
+        return $this->successResponse(['days' => $days, 'revenue' => $revenue, 'by_status' => $byStatus]);
+    }
+
+    /**
      * Statistik pesanan & pendapatan untuk dashboard admin.
      *
      * Endpoint: GET /api/v1/admin/dashboard/stats (middleware: auth + admin)
