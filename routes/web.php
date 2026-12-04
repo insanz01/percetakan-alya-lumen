@@ -171,8 +171,8 @@ $router->group(['prefix' => 'api/v1'], function () use ($router) {
         $router->delete('/products/{id}', 'ProductController@destroy');
 
         // Product Design Templates Management
-        $router->post('/products/{id}/design-templates', 'ProductDesignTemplateController@store');
-        $router->delete('/products/{id}/design-templates/{templateId}', 'ProductDesignTemplateController@destroy');
+        $router->post('/products/{productId}/design-templates', 'ProductDesignTemplateController@store');
+        $router->delete('/products/{productId}/design-templates/{templateId}', 'ProductDesignTemplateController@destroy');
 
         // Orders Management
         $router->get('/orders', 'OrderController@index');
@@ -218,10 +218,10 @@ $router->group(['prefix' => 'api/v1'], function () use ($router) {
 
         // Image Upload Management
         $router->post('/images/upload', 'ImageUploadController@uploadImage');
-        $router->post('/products/{id}/images', 'ImageUploadController@uploadProductImage');
-        $router->delete('/products/{id}/images', 'ImageUploadController@deleteProductImage');
-        $router->post('/categories/{id}/image', 'ImageUploadController@uploadCategoryImage');
-        $router->delete('/categories/{id}/image', 'ImageUploadController@deleteCategoryImage');
+        $router->post('/products/{productId}/images', 'ImageUploadController@uploadProductImage');
+        $router->delete('/products/{productId}/images', 'ImageUploadController@deleteProductImage');
+        $router->post('/categories/{categoryId}/image', 'ImageUploadController@uploadCategoryImage');
+        $router->delete('/categories/{categoryId}/image', 'ImageUploadController@deleteCategoryImage');
 
     });
 

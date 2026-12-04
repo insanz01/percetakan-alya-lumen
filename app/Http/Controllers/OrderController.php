@@ -95,11 +95,12 @@ class OrderController extends Controller
      * @param  string $id  ID (UUID) pesanan
      * @return \Illuminate\Http\JsonResponse  data pesanan, atau 404 bila tidak ditemukan
      */
-    public function show($id)
+    public function show(Request $request, $id)
     {
         $order = Order::with(['user', 'items.product', 'shippingAddress'])->find($id);
 
-        if (!$order) {
+        // Hanya pemilik pesanan atau admin yang boleh melihat (cegah akses pesanan milik orang lain lewat id)
+        if (!$order || (!$request->auth->isAdmin() && $order->pengguna_id !== $request->auth->id)) {
             return $this->errorResponse('Pesanan tidak ditemukan', 404);
         }
 
@@ -116,13 +117,14 @@ class OrderController extends Controller
      * @param  string $orderNumber  nomor pesanan
      * @return \Illuminate\Http\JsonResponse  data pesanan, atau 404 bila tidak ditemukan
      */
-    public function showByOrderNumber($orderNumber)
+    public function showByOrderNumber(Request $request, $orderNumber)
     {
         $order = Order::with(['user', 'items.product', 'shippingAddress'])
             ->where('nomor_pesanan', $orderNumber)
             ->first();
 
-        if (!$order) {
+        // Hanya pemilik pesanan atau admin yang boleh melihat (cegah akses pesanan milik orang lain lewat id)
+        if (!$order || (!$request->auth->isAdmin() && $order->pengguna_id !== $request->auth->id)) {
             return $this->errorResponse('Pesanan tidak ditemukan', 404);
         }
 
