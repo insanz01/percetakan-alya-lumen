@@ -33,7 +33,7 @@ class StockController extends Controller
             default => null,
         };
 
-        $page = $query->orderBy('nama')->paginate((int) $request->input('per_page', 15));
+        $page = $query->orderBy('nama')->paginate($this->pageSize($request));
         $page->setCollection($page->getCollection()->map(fn (Product $p) => $this->row($p))->values());
 
         return $this->paginatedResponse($page);
@@ -55,7 +55,7 @@ class StockController extends Controller
             }
         }
 
-        return $this->paginatedResponse($query->paginate((int) $request->input('per_page', 15)));
+        return $this->paginatedResponse($query->paginate($this->pageSize($request)));
     }
 
     /** POST /admin/stock/{produkId}/adjust { jumlah (+/-), catatan } - stok masuk/keluar manual. */

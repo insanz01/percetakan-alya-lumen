@@ -69,8 +69,8 @@ class UserController extends Controller
         $query->orderBy($sortBy, $sortDir);
 
         // Pagination
-        if ($request->has('per_page')) {
-            $users = $query->paginate($request->input('per_page', 15));
+        if ($this->wantsPagination($request)) {
+            $users = $query->paginate($this->pageSize($request));
             return $this->paginatedResponse($users);
         }
 

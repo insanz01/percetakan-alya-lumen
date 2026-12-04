@@ -236,6 +236,7 @@ $router->group(['prefix' => 'api/v1'], function () use ($router) {
         $router->get('/stock-opnames', 'StockOpnameController@index');
         $router->post('/stock-opnames', 'StockOpnameController@store');
         $router->get('/stock-opnames/{id}', 'StockOpnameController@show');
+        $router->get('/stock-opnames/{id}/items', 'StockOpnameController@items');
         $router->put('/stock-opnames/{id}/items', 'StockOpnameController@saveItems');
         $router->post('/stock-opnames/{id}/submit', 'StockOpnameController@submit');
         $router->post('/stock-opnames/{id}/cancel', 'StockOpnameController@cancel');

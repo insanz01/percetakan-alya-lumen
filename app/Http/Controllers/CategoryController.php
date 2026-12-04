@@ -45,8 +45,8 @@ class CategoryController extends Controller
         $query->orderBy($sortBy, $sortDir);
 
         // Pagination or all
-        if ($request->has('per_page')) {
-            $categories = $query->paginate($request->input('per_page', 15));
+        if ($this->wantsPagination($request)) {
+            $categories = $query->paginate($this->pageSize($request));
             return $this->paginatedResponse($categories);
         }
 

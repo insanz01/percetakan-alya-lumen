@@ -81,7 +81,7 @@ class OrderController extends Controller
         $query->orderBy($sortBy, $sortDir);
 
         // Pagination
-        $perPage = $request->input('per_page', 15);
+        $perPage = $this->pageSize($request, 15);
         $orders = $query->paginate($perPage);
 
         return $this->paginatedResponse($orders);

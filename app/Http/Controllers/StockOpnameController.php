@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\StockOpname;
+use App\Models\StockOpnameItem;
 use App\Services\StockOpnameService;
 use App\Support\StockException;
 use Illuminate\Http\Request;
@@ -30,15 +31,39 @@ class StockOpnameController extends Controller
             $query->where('status', $request->input('status'));
         }
 
-        return $this->paginatedResponse($query->paginate((int) $request->input('per_page', 15)));
+        return $this->paginatedResponse($query->paginate($this->pageSize($request)));
     }
 
-    /** GET /admin/stock-opnames/{id} - sesi beserta baris (stok sistem, fisik, selisih). */
+    /** Hitungan ringkas sesi: jumlah baris, yang sudah dihitung, dan yang berselisih (tanpa memuat semua baris). */
+    private function summarized($id): ?StockOpname
+    {
+        return StockOpname::withCount([
+            'items',
+            'items as terhitung' => fn ($q) => $q->whereNotNull('stok_fisik'),
+            'items as berselisih' => fn ($q) => $q->whereNotNull('stok_fisik')->whereColumn('stok_fisik', '!=', 'stok_sistem'),
+        ])->find($id);
+    }
+
+    /** GET /admin/stock-opnames/{id} - data sesi + ringkasan; baris diambil lewat /items (berhalaman). */
     public function show($id)
     {
-        $opname = StockOpname::with('items')->find($id);
+        $opname = $this->summarized($id);
 
         return $opname ? $this->successResponse($opname) : $this->errorResponse('Stock opname tidak ditemukan', 404);
+    }
+
+    /** GET /admin/stock-opnames/{id}/items?search=&page= - baris opname, berhalaman dari backend. */
+    public function items(Request $request, $id)
+    {
+        if (!StockOpname::whereKey($id)->exists()) {
+            return $this->errorResponse('Stock opname tidak ditemukan', 404);
+        }
+        $query = StockOpnameItem::where('opname_id', $id)->orderBy('produk_nama');
+        if ($request->filled('search')) {
+            $query->where('produk_nama', 'like', '%' . $request->input('search') . '%');
+        }
+
+        return $this->paginatedResponse($query->paginate($this->pageSize($request, 20)));
     }
 
     /** POST /admin/stock-opnames { produk_ids?, catatan? } */
@@ -53,7 +78,7 @@ class StockOpnameController extends Controller
         return $this->run(function () use ($request) {
             $opname = $this->opnames->create($request->auth, $request->input('produk_ids'), $request->input('catatan'));
 
-            return $this->successResponse($opname->load('items'), 'Stock opname dibuat', 201);
+            return $this->successResponse($this->summarized($opname->id), 'Stock opname dibuat', 201);
         });
     }
 
@@ -65,7 +90,7 @@ class StockOpnameController extends Controller
         return $this->withOpname($id, function (StockOpname $opname) use ($request) {
             $this->opnames->saveCounts($opname, $request->input('items'));
 
-            return $this->successResponse($opname->load('items'), 'Hasil hitung disimpan');
+            return $this->successResponse($this->summarized($opname->id), 'Hasil hitung disimpan');
         });
     }
 
@@ -75,7 +100,7 @@ class StockOpnameController extends Controller
         return $this->withOpname($id, function (StockOpname $opname) use ($request) {
             $this->opnames->submit($opname, $request->auth);
 
-            return $this->successResponse($opname->load('items'), 'Diajukan untuk disahkan');
+            return $this->successResponse($this->summarized($opname->id), 'Diajukan untuk disahkan');
         });
     }
 
@@ -85,7 +110,7 @@ class StockOpnameController extends Controller
         return $this->withOpname($id, function (StockOpname $opname) use ($request) {
             $this->opnames->approve($opname, $request->auth);
 
-            return $this->successResponse($opname->fresh('items'), 'Stock opname disahkan, stok diperbarui');
+            return $this->successResponse($this->summarized($opname->id), 'Stock opname disahkan, stok diperbarui');
         });
     }
 
@@ -97,7 +122,7 @@ class StockOpnameController extends Controller
         return $this->withOpname($id, function (StockOpname $opname) use ($request) {
             $this->opnames->reject($opname, $request->auth, $request->input('alasan'));
 
-            return $this->successResponse($opname->load('items'), 'Dikembalikan untuk dihitung ulang');
+            return $this->successResponse($this->summarized($opname->id), 'Dikembalikan untuk dihitung ulang');
         });
     }
 
@@ -111,7 +136,7 @@ class StockOpnameController extends Controller
             }
             $this->opnames->cancel($opname);
 
-            return $this->successResponse($opname->load('items'), 'Stock opname dibatalkan');
+            return $this->successResponse($this->summarized($opname->id), 'Stock opname dibatalkan');
         });
     }
 

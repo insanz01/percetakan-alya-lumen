@@ -76,8 +76,8 @@ class PromoController extends Controller
         $query->orderBy($sortBy, $sortDir);
 
         // Paginasi hanya jika klien meminta per_page
-        if ($request->has('per_page')) {
-            $promos = $query->paginate($request->input('per_page', 15));
+        if ($this->wantsPagination($request)) {
+            $promos = $query->paginate($this->pageSize($request));
             return $this->paginatedResponse($promos);
         }
 

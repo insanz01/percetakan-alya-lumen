@@ -93,7 +93,7 @@ class ContactController extends Controller
         $query->orderBy($sortBy, $sortDir);
 
         // Paginate
-        $perPage = $request->input('per_page', 15);
+        $perPage = $this->pageSize($request, 15);
         $messages = $query->paginate($perPage);
 
         return response()->json([

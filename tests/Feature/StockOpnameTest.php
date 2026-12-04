@@ -13,8 +13,24 @@ class StockOpnameTest extends StockTestCase
     {
         [$status, $res] = $this->api('POST', '/admin/stock-opnames', $body, $token);
         $this->assertSame(201, $status, json_encode($res));
+        $this->assertArrayNotHasKey('items', $res['data'], 'baris tidak dimuat sekaligus; ambil lewat /items berhalaman');
+
+        $res['data']['items'] = $this->itemsOf($res['data']['id'], $token); // kemudahan untuk tes
 
         return $res['data'];
+    }
+
+    /** Semua baris opname lewat endpoint berhalaman (menelusuri halaman). */
+    private function itemsOf(string $id, string $token, string $query = ''): array
+    {
+        $all = [];
+        $page = 1;
+        do {
+            [, $res] = $this->api('GET', "/admin/stock-opnames/{$id}/items?page={$page}&per_page=100{$query}", [], $token);
+            $all = array_merge($all, $res['data']);
+        } while ($page++ < $res['meta']['last_page']);
+
+        return $all;
     }
 
     /** Isi hasil hitung: ['Nama Produk' => jumlah]. */
@@ -101,7 +117,10 @@ class StockOpnameTest extends StockTestCase
         [$status, $body] = $this->hitung($op, ['Pulpen' => 10, 'Buku' => 9], $token);
 
         $this->assertSame(200, $status);
-        $items = collect($body['data']['items'])->keyBy('produk_nama');
+        $this->assertArrayNotHasKey('items', $body['data']);
+        $this->assertSame(2, $body['data']['terhitung']);
+        $this->assertSame(2, $body['data']['berselisih']);
+        $items = collect($this->itemsOf($op['id'], $token))->keyBy('produk_nama');
         $this->assertSame(-2, $items['Pulpen']['selisih']);
         $this->assertSame(2, $items['Buku']['selisih']);
         $this->assertSame(10, $items['Pulpen']['stok_fisik']);
@@ -370,7 +389,10 @@ class StockOpnameTest extends StockTestCase
         $this->assertArrayHasKey('meta', $list);
         $this->assertCount(0, $filtered['data']);
         $this->assertSame(200, $found);
-        $this->assertCount(2, $detail['data']['items']);
+        $this->assertSame(2, $detail['data']['items_count']);
+        $this->assertSame(1, $detail['data']['terhitung']);
+        $this->assertSame(0, $detail['data']['berselisih']);
+        $this->assertArrayNotHasKey('items', $detail['data']);
         $this->assertSame(404, $this->api('GET', '/admin/stock-opnames/tidak-ada', [], $token)[0]);
     }
 
@@ -386,5 +408,28 @@ class StockOpnameTest extends StockTestCase
         $this->assertSame(200, $status);
         $this->assertSame(3, (int) Product::where('nama', 'A')->first()->makeVisible('stok')->stok);
         $this->assertSame(1, StockMovement::where('tipe', 'opname')->count());
+    }
+
+    public function test_baris_opname_dipaginasi_backend_dan_bisa_dicari(): void
+    {
+        $token = $this->tokenOf($this->makeUser());
+        foreach (range(1, 25) as $i) {
+            $this->makeProduct(sprintf('Barang %02d', $i), true, 5);
+        }
+        $op = $this->startOpname($token);
+
+        [, $p1] = $this->api('GET', "/admin/stock-opnames/{$op['id']}/items", [], $token);
+        [, $p2] = $this->api('GET', "/admin/stock-opnames/{$op['id']}/items?page=2", [], $token);
+        [, $big] = $this->api('GET', "/admin/stock-opnames/{$op['id']}/items?per_page=100000", [], $token);
+        [, $found] = $this->api('GET', "/admin/stock-opnames/{$op['id']}/items?search=Barang 07", [], $token);
+
+        $this->assertCount(20, $p1['data'], 'ukuran halaman default ditentukan backend');
+        $this->assertSame(25, $p1['meta']['total']);
+        $this->assertSame(2, $p1['meta']['last_page']);
+        $this->assertCount(5, $p2['data']);
+        $this->assertSame('Barang 01', $p1['data'][0]['produk_nama']);
+        $this->assertSame(100, $big['meta']['per_page'], 'per_page dibatasi backend');
+        $this->assertCount(1, $found['data']);
+        $this->assertSame(404, $this->api('GET', '/admin/stock-opnames/tidak-ada/items', [], $token)[0]);
     }
 }

@@ -113,4 +113,23 @@ class Controller extends BaseController
             ]
         ]);
     }
+
+    /** Batas atas ukuran halaman; klien tidak bisa meminta lebih banyak dari ini. */
+    const MAX_PER_PAGE = 100;
+
+    /**
+     * Ukuran halaman ditentukan backend: default dari server, per_page dari klien hanya
+     * boleh mengecilkan/mengubah dalam rentang 1..MAX_PER_PAGE (tidak bisa memuat semua data).
+     */
+    protected function pageSize($request, $default = 15)
+    {
+        $size = (int) $request->input('per_page', $default);
+        return max(1, min(self::MAX_PER_PAGE, $size ?: $default));
+    }
+
+    /** Daftar berhalaman bila klien mengirim `page` atau `per_page` (klien lama tanpa keduanya tetap dapat semua). */
+    protected function wantsPagination($request)
+    {
+        return $request->has('page') || $request->has('per_page');
+    }
 }

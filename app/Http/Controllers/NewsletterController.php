@@ -124,7 +124,7 @@ class NewsletterController extends Controller
         $query->orderBy($sortBy, $sortDir);
 
         // Paginate
-        $perPage = $request->input('per_page', 20);
+        $perPage = $this->pageSize($request, 20);
         $subscribers = $query->paginate($perPage);
 
         return response()->json([

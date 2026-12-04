@@ -73,8 +73,8 @@ class ProductController extends Controller
         $query->orderBy($sortBy, $sortDir);
 
         // Pagination
-        if ($request->has('per_page')) {
-            $products = $query->paginate($request->input('per_page', 15));
+        if ($this->wantsPagination($request)) {
+            $products = $query->paginate($this->pageSize($request));
             return $this->paginatedResponse($products);
         }
 
