@@ -93,7 +93,19 @@ mkdir -p database && cp ~/database.sqlite.bak database/database.sqlite   # 4. ke
 2. `composer install --no-dev --optimize-autoloader`
 3. `php artisan migrate --force` (jangan `db:seed` di produksi; bila sudah, ganti password akun contoh)
 4. Document root server diarahkan ke folder `public/`; folder `storage/` dan `public/uploads/` harus dapat ditulis.
-5. Uji: `GET /health` harus `200`. Jawaban `503` berarti `JWT_SECRET` belum aman.
+5. Uji: `GET /health` harus `200`. Jawaban `503` berarti `JWT_SECRET` belum aman atau `CACHE_DRIVER=array`.
+
+## Pembatas percobaan login (anti brute force)
+
+Berlaku di `POST /auth/admin/login` **dan** `POST /auth/login` (hitungan digabung, agar jalur pelanggan tidak jadi celah untuk akun admin).
+
+- **5 kali gagal** autentikasi (email/password tidak cocok) -> terkunci. Lama tunggu **bertingkat 2, 3, lalu 4 menit** bila terkunci berulang dalam 1 jam (maks. 4 menit).
+- Respons terkunci: HTTP `429` dengan body `{ message, retry_after }` (detik) dan header `Retry-After`. Selama terkunci, password yang benar pun ditolak (tidak diperiksa).
+- Kunci per **email + IP**: penyerang dari IP lain tidak bisa mengunci admin sungguhan. Ditambah batas per-IP (20 kegagalan lintas email) untuk menahan penebakan banyak akun.
+- Email tidak terdaftar diperlakukan sama seperti yang terdaftar (pesan dan hitungan sama). Login berhasil menyetel ulang hitungan email+IP tersebut.
+- Verifikasi kode 2FA punya pembatas sendiri (5 salah -> kunci 15 menit) dan juga mengembalikan `retry_after`.
+- **`CACHE_DRIVER` harus persisten** (`file`, `database`, atau `redis`), bukan `array`: hitungan disimpan di cache. `GET /health` menjawab `503` bila `array` di luar lingkungan tes.
+- Di belakang reverse proxy/CDN, pastikan IP klien terbaca benar (trusted proxy); jika semua permintaan tampak berasal dari IP proxy, batas per-IP akan mengenai semua pengguna.
 
 ## Verifikasi dua langkah (authenticator app)
 

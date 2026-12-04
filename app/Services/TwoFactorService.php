@@ -213,8 +213,9 @@ class TwoFactorService
     {
         $until = $user->two_factor_locked_until;
         if ($until && Carbon::now()->lt($until)) {
-            $minutes = max(1, (int) ceil(Carbon::now()->diffInSeconds($until, false) / 60));
-            throw new TwoFactorException("Terlalu banyak percobaan. Coba lagi dalam {$minutes} menit.", 429);
+            $seconds = max(1, (int) Carbon::now()->diffInSeconds($until, false));
+            $minutes = (int) ceil($seconds / 60);
+            throw new TwoFactorException("Terlalu banyak percobaan. Coba lagi dalam {$minutes} menit.", 429, $seconds);
         }
     }
 

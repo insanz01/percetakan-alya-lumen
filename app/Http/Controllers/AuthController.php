@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\LoginRateLimiter;
 use App\Services\TwoFactorService;
 use App\Support\JwtSecret;
 use App\Support\TwoFactorChallenge;
@@ -71,17 +72,16 @@ class AuthController extends Controller
      * @param  Request $request
      * @return \Illuminate\Http\JsonResponse  user + token; 401 jika email/password salah, 403 jika nonaktif
      */
-    public function login(Request $request)
+    public function login(Request $request, LoginRateLimiter $limiter)
     {
         $this->validate($request, [
             'email' => 'required|email',
             'password' => 'required|string',
         ]);
 
-        $user = User::where('email', $request->input('email'))->first();
-
-        if (!$user || !Hash::check($request->input('password'), $user->password)) {
-            return $this->errorResponse('Email atau password salah', 401);
+        [$user, $blocked] = $this->authenticate($request, $limiter);
+        if ($blocked) {
+            return $blocked;
         }
 
         if (!$user->aktif) {
@@ -113,17 +113,16 @@ class AuthController extends Controller
      * @param  Request $request
      * @return \Illuminate\Http\JsonResponse  user + token; 401 salah kredensial, 403 bukan admin / nonaktif
      */
-    public function adminLogin(Request $request)
+    public function adminLogin(Request $request, LoginRateLimiter $limiter)
     {
         $this->validate($request, [
             'email' => 'required|email',
             'password' => 'required|string',
         ]);
 
-        $user = User::where('email', $request->input('email'))->first();
-
-        if (!$user || !Hash::check($request->input('password'), $user->password)) {
-            return $this->errorResponse('Email atau password salah', 401);
+        [$user, $blocked] = $this->authenticate($request, $limiter);
+        if ($blocked) {
+            return $blocked;
         }
 
         // Cek role: hanya admin/super_admin yang boleh masuk panel admin
@@ -173,7 +172,7 @@ class AuthController extends Controller
 
             $twoFactor->verifyLogin($user, $request->input('code'));
         } catch (TwoFactorException $e) {
-            return $this->errorResponse($e->getMessage(), $e->status);
+            return $e->retryAfter ? $this->tooManyAttempts($e->retryAfter, $e->getMessage()) : $this->errorResponse($e->getMessage(), $e->status);
         }
 
         return $this->successResponse([
@@ -338,5 +337,36 @@ class AuthController extends Controller
         ];
 
         return JWT::encode($payload, JwtSecret::get(), 'HS256');
+    }
+
+    /**
+     * Verifikasi email + password dengan pembatasan percobaan (anti brute force).
+     * Dipakai kedua endpoint login agar hitungan gagal digabung dan jalur lain tidak jadi celah.
+     *
+     * @return array{0:?User,1:?\Illuminate\Http\JsonResponse} [user, null] bila cocok, [null, respons] bila terkunci/salah
+     */
+    private function authenticate(Request $request, LoginRateLimiter $limiter): array
+    {
+        $email = (string) $request->input('email');
+        $ip = (string) $request->ip();
+
+        // Sedang terkunci: tolak tanpa memeriksa password (password benar pun tidak boleh jadi petunjuk)
+        if ($wait = $limiter->retryAfter($email, $ip)) {
+            return [null, $this->tooManyAttempts($wait)];
+        }
+
+        $user = User::where('email', $email)->first();
+        // Hash bcrypt valid tetapi tak dikenal: agar waktu respons email tak terdaftar mirip email terdaftar (tidak membocorkan akun)
+        $hash = $user ? $user->password : '$2y$10$qjd/75YeUh4ceS5rdlUxMuDGbLwVjtEcoO5yRdZXx901MNC3fYGyC';
+
+        if (!Hash::check((string) $request->input('password'), $hash) || !$user) {
+            $wait = $limiter->registerFailure($email, $ip);
+
+            return [null, $wait ? $this->tooManyAttempts($wait) : $this->errorResponse('Email atau password salah', 401)];
+        }
+
+        $limiter->clear($email, $ip);
+
+        return [$user, null];
     }
 }

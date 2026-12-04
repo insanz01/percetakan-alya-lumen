@@ -32,6 +32,16 @@ $router->get('/health', function () {
         ], 503);
     }
 
+    // Pembatas percobaan login menyimpan hitungan di cache: driver 'array' melupakannya di tiap request
+    // (rate limit diam-diam tidak berfungsi). Wajib driver persisten (file/database/redis).
+    if (env('CACHE_DRIVER', 'file') === 'array' && env('APP_ENV') !== 'testing') {
+        return response()->json([
+            'status' => 'error',
+            'message' => 'CACHE_DRIVER=array tidak boleh dipakai: pembatas percobaan login tidak berfungsi.',
+            'timestamp' => Carbon::now()->toIso8601String(),
+        ], 503);
+    }
+
     return response()->json([
         'status' => 'ok',
         'timestamp' => Carbon::now()->toIso8601String(),

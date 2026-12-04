@@ -86,7 +86,7 @@ class TwoFactorController extends Controller
         try {
             return $action();
         } catch (TwoFactorException $e) {
-            return $this->errorResponse($e->getMessage(), $e->status);
+            return $e->retryAfter ? $this->tooManyAttempts($e->retryAfter, $e->getMessage()) : $this->errorResponse($e->getMessage(), $e->status);
         }
     }
 }

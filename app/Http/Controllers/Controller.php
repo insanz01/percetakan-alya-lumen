@@ -78,6 +78,21 @@ class Controller extends BaseController
     }
 
     /**
+     * Respons 429 (terlalu banyak percobaan) dengan sisa waktu tunggu.
+     * Body memuat `retry_after` (detik) dan header standar `Retry-After`.
+     */
+    protected function tooManyAttempts(int $seconds, ?string $message = null)
+    {
+        $minutes = max(1, (int) ceil($seconds / 60));
+
+        return response()->json([
+            'success' => false,
+            'message' => $message ?? "Terlalu banyak percobaan login. Coba lagi dalam {$minutes} menit.",
+            'retry_after' => $seconds,
+        ], 429)->header('Retry-After', (string) $seconds);
+    }
+
+    /**
      * Respons JSON untuk data berpaginasi: data (isi halaman) + meta (halaman, total, dll).
      *
      * @param  \Illuminate\Pagination\LengthAwarePaginator $paginator  hasil paginate()
