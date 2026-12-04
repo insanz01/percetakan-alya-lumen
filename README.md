@@ -95,6 +95,28 @@ mkdir -p database && cp ~/database.sqlite.bak database/database.sqlite   # 4. ke
 4. Document root server diarahkan ke folder `public/`; folder `storage/` dan `public/uploads/` harus dapat ditulis.
 5. Uji: `GET /health` harus `200`. Jawaban `503` berarti `JWT_SECRET` belum aman atau `CACHE_DRIVER=array`.
 
+## Stok produk retail & stock opname
+
+Stok hanya dikelola untuk produk bertanda **retail** (`produk_retail`). Stok **tidak bisa diubah lewat form produk**; setiap
+perubahan lewat `StockService` dan tercatat di `stock_movements` (jejak audit: sebelum/sesudah, pelaku, referensi, catatan).
+Stok tidak tampil di API publik produk.
+
+**Pesanan otomatis mengubah stok** (`PUT /admin/orders/{id}/status` dan `/payment-status`):
+- masuk status `in_production`/`finishing`/`shipped`/`delivered` -> stok item retail dikurangi **sekali** (idempoten, ditandai `orders.stok_dikurangi_pada`);
+- keluar dari status itu (mis. `cancelled`, atau pembayaran lunas yang mengembalikan status ke `payment_verified`) -> stok dikembalikan persis sebesar yang pernah dikurangi;
+- pengurangan **tidak memblokir** produksi: stok boleh minus dan ditandai "habis" sampai dikoreksi (penyesuaian/opname).
+
+**Endpoint admin:** `GET /admin/stock` (filter `search`, `status=habis|menipis|aman`), `/stock/summary`, `/stock/movements`,
+`POST /stock/{produkId}/adjust` (stok masuk/keluar manual, catatan wajib, tidak boleh minus), `PUT /stock/{produkId}/settings` (stok minimum).
+
+**Stock opname** (`/admin/stock-opnames`): admin membuat sesi (snapshot stok sistem produk retail) -> mengisi hasil hitung fisik ->
+mengajukan (semua baris wajib terhitung) -> **super admin** mengesahkan (`/approve`) atau menolak dengan alasan (`/reject`, kembali ke draft).
+Aturan: satu opname terbuka pada satu waktu; selisih (fisik - snapshot) diterapkan sebagai **delta** pada stok terkini sehingga pesanan yang
+masuk selama penghitungan tidak tertimpa; pengesahan semua-atau-tidak-sama-sekali dan ditolak bila ada produk yang akan minus.
+Pembuat atau super admin dapat membatalkan opname yang belum disahkan.
+
+Setelah update jalankan `php artisan migrate` (kolom `stok`, `stok_minimum`, `orders.stok_dikurangi_pada`, tabel `stock_*`).
+
 ## Pembatas percobaan login (anti brute force)
 
 Berlaku di `POST /auth/admin/login` **dan** `POST /auth/login` (hitungan digabung, agar jalur pelanggan tidak jadi celah untuk akun admin).

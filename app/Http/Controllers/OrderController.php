@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
+use App\Services\StockService;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Promo;
@@ -11,6 +12,7 @@ use App\Models\UploadedFile;
 use App\Services\ShippingCalculator;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * OrderController
@@ -377,7 +379,7 @@ class OrderController extends Controller
      * @param  string  $id  ID pesanan
      * @return \Illuminate\Http\JsonResponse  pesanan + item terbaru, atau 404
      */
-    public function updateStatus(Request $request, $id)
+    public function updateStatus(Request $request, $id, StockService $stock)
     {
         $order = Order::find($id);
 
@@ -398,7 +400,11 @@ class OrderController extends Controller
             $order->nomor_resi = $request->input('nomor_resi');
         }
 
-        $order->save();
+        // Simpan status + selaraskan stok produk retail dalam satu transaksi (stok berkurang saat produksi, kembali bila batal)
+        DB::transaction(function () use ($order, $stock, $request) {
+            $order->save();
+            $stock->syncOrder($order, $request->auth);
+        });
 
         return $this->successResponse($order->load('items'), 'Status pesanan berhasil diupdate');
     }
@@ -416,7 +422,7 @@ class OrderController extends Controller
      * @param  string  $id  ID pesanan
      * @return \Illuminate\Http\JsonResponse  pesanan terbaru, atau 404
      */
-    public function updatePaymentStatus(Request $request, $id)
+    public function updatePaymentStatus(Request $request, $id, StockService $stock)
     {
         $order = Order::find($id);
 
@@ -435,7 +441,11 @@ class OrderController extends Controller
             $order->status = 'payment_verified';
         }
 
-        $order->save();
+        // Pembayaran 'paid' mengembalikan status ke payment_verified: stok yang sudah dikurangi ikut dikembalikan
+        DB::transaction(function () use ($order, $stock, $request) {
+            $order->save();
+            $stock->syncOrder($order, $request->auth);
+        });
 
         return $this->successResponse($order, 'Status pembayaran berhasil diupdate');
     }

@@ -54,7 +54,13 @@ class Product extends Model
      * dan harga_dasar selalu tampil dengan 2 desimal. (Model ini tidak memiliki
      * $hidden, jadi semua kolom ikut tampil di respons JSON.)
      */
+    // Stok bukan data publik & tidak boleh diubah lewat form produk: hanya lewat StockService (stock_movements).
+    // Endpoint admin stok memakai makeVisible().
+    protected $hidden = ['stok', 'stok_minimum'];
+
     protected $casts = [
+        'stok' => 'integer',
+        'stok_minimum' => 'integer',
         'gambar' => 'array',
         'ukuran' => 'array',
         'bahan' => 'array',

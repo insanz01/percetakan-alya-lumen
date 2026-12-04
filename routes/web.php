@@ -227,6 +227,22 @@ $router->group(['prefix' => 'api/v1'], function () use ($router) {
         $router->post('/promos/{id}/increment-usage', 'PromoController@incrementUsage');
 
         // Settings Management
+        // Stok produk retail & stock opname
+        $router->get('/stock', 'StockController@index');
+        $router->get('/stock/summary', 'StockController@summary');
+        $router->get('/stock/movements', 'StockController@movements');
+        $router->post('/stock/{produkId}/adjust', 'StockController@adjust');
+        $router->put('/stock/{produkId}/settings', 'StockController@settings');
+        $router->get('/stock-opnames', 'StockOpnameController@index');
+        $router->post('/stock-opnames', 'StockOpnameController@store');
+        $router->get('/stock-opnames/{id}', 'StockOpnameController@show');
+        $router->put('/stock-opnames/{id}/items', 'StockOpnameController@saveItems');
+        $router->post('/stock-opnames/{id}/submit', 'StockOpnameController@submit');
+        $router->post('/stock-opnames/{id}/cancel', 'StockOpnameController@cancel');
+        // Mengesahkan/menolak mengubah stok: khusus super admin
+        $router->post('/stock-opnames/{id}/approve', ['middleware' => 'superadmin', 'uses' => 'StockOpnameController@approve']);
+        $router->post('/stock-opnames/{id}/reject', ['middleware' => 'superadmin', 'uses' => 'StockOpnameController@reject']);
+
         // Pengaturan website: khusus super admin
         $router->group(['middleware' => 'superadmin'], function () use ($router) {
             $router->get('/settings', 'SettingController@index');

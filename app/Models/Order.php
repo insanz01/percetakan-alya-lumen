@@ -38,7 +38,10 @@ class Order extends Model
     ];
 
     // Konversi tipe: uang sebagai desimal 2 digit, tanggal menjadi objek Carbon
+    protected $hidden = ['stok_dikurangi_pada'];
+
     protected $casts = [
+        'stok_dikurangi_pada' => 'datetime',
         'subtotal' => 'decimal:2',
         'biaya_kirim' => 'decimal:2',
         'diskon' => 'decimal:2',
