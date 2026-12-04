@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Support\JwtSecret;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Firebase\JWT\JWT;
@@ -281,6 +282,6 @@ class AuthController extends Controller
             ]
         ];
 
-        return JWT::encode($payload, env('JWT_SECRET', 'your-secret-key'), 'HS256');
+        return JWT::encode($payload, JwtSecret::get(), 'HS256');
     }
 }

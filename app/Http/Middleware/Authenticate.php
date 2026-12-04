@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\User;
+use App\Support\JwtSecret;
 use Closure;
 use Firebase\JWT\JWT;
 use Firebase\JWT\Key;
@@ -28,8 +29,11 @@ class Authenticate
             ], 401);
         }
 
+        // Di luar try: konfigurasi rahasia yang salah harus jadi error server, bukan 401 "Token tidak valid".
+        $secret = JwtSecret::get();
+
         try {
-            $credentials = JWT::decode($token, new Key(env('JWT_SECRET', 'your-secret-key'), 'HS256'));
+            $credentials = JWT::decode($token, new Key($secret, 'HS256'));
         } catch (ExpiredException $e) {
             return response()->json([
                 'success' => false,

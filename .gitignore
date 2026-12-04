@@ -42,7 +42,8 @@ Thumbs.db
 /public/uploads/*
 !/public/uploads/.gitkeep
 
-# SQLite journal (temporary file, but keep database)
+# SQLite: file database TIDAK di-track (berisi data/akun). Buat dengan: php artisan migrate --seed
+/database/*.sqlite
 /database/*.sqlite-journal
 
 # PHPUnit

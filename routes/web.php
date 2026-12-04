@@ -21,6 +21,17 @@ $router->get('/', function () use ($router) {
 
 // Health check
 $router->get('/health', function () {
+    // 503 bila konfigurasi keamanan (JWT_SECRET) belum benar - berguna sebagai uji setelah deploy
+    try {
+        \App\Support\JwtSecret::get();
+    } catch (\RuntimeException $e) {
+        return response()->json([
+            'status' => 'error',
+            'message' => 'Konfigurasi keamanan belum lengkap (JWT_SECRET).',
+            'timestamp' => Carbon::now()->toIso8601String(),
+        ], 503);
+    }
+
     return response()->json([
         'status' => 'ok',
         'timestamp' => Carbon::now()->toIso8601String(),

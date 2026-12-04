@@ -35,8 +35,16 @@ DB_DATABASE=percetakan_db
 DB_USERNAME=root
 DB_PASSWORD=your_password
 
-JWT_SECRET=your-super-secret-jwt-key
+# Wajib diisi dengan rahasia acak (lihat catatan di bawah); tidak ada nilai bawaan
+JWT_SECRET=
 ```
+
+> **JWT_SECRET wajib diisi.** Buat rahasia acak lalu tempel ke `.env`:
+> ```bash
+> php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+> ```
+> Di luar `APP_ENV=local`/`testing`, aplikasi menolak rahasia yang kosong, masih berupa contoh, atau kurang dari 32 karakter
+> (`GET /health` akan menjawab 503 dan login/endpoint terproteksi gagal).
 
 5. Buat database:
 ```sql
@@ -59,6 +67,33 @@ php -S localhost:8000 -t public
 ```
 
 API akan berjalan di `http://localhost:8000`
+
+## Database SQLite tidak lagi di-track git
+
+`database/database.sqlite` sekarang diabaikan git (berisi data dan akun, tidak boleh ikut repo). Instalasi baru cukup:
+
+```bash
+touch database/database.sqlite   # jika memakai SQLite
+php artisan migrate --seed       # seed hanya untuk lokal/demo, JANGAN di produksi (membuat akun password tetap)
+```
+
+**Sudah pernah clone sebelum perubahan ini?** `git pull` biasa akan MENGHAPUS file database Anda (atau ditolak bila sudah
+Anda ubah). Lakukan urutan ini sekali saja:
+
+```bash
+cp database/database.sqlite ~/database.sqlite.bak     # 1. cadangkan data Anda
+git checkout -- database/database.sqlite              # 2. buang status "modified" agar pull tidak ditolak
+git pull                                              # 3. (git akan menghapus file dari working tree)
+mkdir -p database && cp ~/database.sqlite.bak database/database.sqlite   # 4. kembalikan data Anda
+```
+
+## Checklist deploy produksi
+
+1. `.env`: `APP_ENV=production`, `APP_DEBUG=false`, `JWT_SECRET` acak >= 32 karakter, `DB_*` sesuai server.
+2. `composer install --no-dev --optimize-autoloader`
+3. `php artisan migrate --force` (jangan `db:seed` di produksi; bila sudah, ganti password akun contoh)
+4. Document root server diarahkan ke folder `public/`; folder `storage/` dan `public/uploads/` harus dapat ditulis.
+5. Uji: `GET /health` harus `200`. Jawaban `503` berarti `JWT_SECRET` belum aman.
 
 ## API Endpoints
 
