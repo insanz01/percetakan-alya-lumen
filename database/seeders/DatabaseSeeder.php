@@ -37,9 +37,17 @@ class DatabaseSeeder extends Seeder
         echo "\n4. Seeding promos...\n";
         $this->call(PromoSeeder::class);
 
+        // 4b. Seed produk retail + stok awal (sebelum pesanan, agar pesanan bisa memuat produk retail)
+        echo "\n4b. Seeding retail products & stock...\n";
+        $this->call(StockSeeder::class);
+
         // 5. Seed Orders
         echo "\n5. Seeding orders...\n";
         $this->call(OrderSeeder::class);
+
+        // 5b. Seed contoh stock opname (setelah pesanan, stok sudah terpotong)
+        echo "\n5b. Seeding stock opname...\n";
+        $this->call(StockOpnameSeeder::class);
 
         // 6. Seed Settings
         echo "\n6. Seeding settings...\n";
@@ -85,7 +93,8 @@ class DatabaseSeeder extends Seeder
         echo "Demo Data Summary:\n";
         echo "  - 5 Users (2 Admin + 3 Customers)\n";
         echo "  - 10 Categories\n";
-        echo "  - 10+ Products\n";
+        echo "  - 10+ Products (+ 5 produk retail ATK dengan stok awal)\n";
+        echo "  - Mutasi stok contoh + 1 stock opname yang sudah disahkan\n";
         echo "  - 12+ Orders (various statuses)\n";
         echo "  - 8 Promo Codes\n";
         echo "  - 8 Contact Messages\n";

@@ -7,6 +7,7 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ShippingAddress;
 use App\Models\User;
+use App\Services\StockService;
 use Carbon\Carbon;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
@@ -99,6 +100,13 @@ class OrderSeeder extends Seeder
     {
         // Select random products
         $selectedProducts = $products->random(min(rand(1, 3), $products->count()));
+        // Pesanan yang memotong stok selalu memuat satu produk retail (bila ada) agar mutasi stok contoh terbentuk
+        if (in_array($options['status'] ?? '', StockService::DEDUCT_STATUSES, true)) {
+            $retail = $products->where('produk_retail', true);
+            if ($retail->isNotEmpty()) {
+                $selectedProducts = $selectedProducts->push($retail->random())->unique('id');
+            }
+        }
 
         $orderNumber = 'PM' . date('Ymd') . strtoupper(Str::random(6));
 
@@ -106,7 +114,8 @@ class OrderSeeder extends Seeder
         $items = [];
 
         foreach ($selectedProducts as $product) {
-            $quantity = [100, 250, 500][rand(0, 2)];
+            // Produk retail dibeli eceran (1-5 pcs); produk cetak dalam jumlah besar
+            $quantity = $product->produk_retail ? rand(1, 5) : [100, 250, 500][rand(0, 2)];
 
             // Get price from quantity tiers
             $tiers = is_string($product->tier_jumlah)
@@ -204,5 +213,8 @@ class OrderSeeder extends Seeder
                 'status' => $item['status'],
             ]);
         }
+
+        // Selaraskan stok dengan status pesanan (memotong stok + mencatat mutasi untuk status produksi ke atas)
+        app(StockService::class)->syncOrder($order);
     }
 }
