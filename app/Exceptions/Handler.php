@@ -49,6 +49,18 @@ class Handler extends ExceptionHandler
      */
     public function render($request, Throwable $exception)
     {
+        // Gagal validasi: samakan dengan format API lain ({success, message, errors}); message = kesalahan pertama
+        // agar klien (web katalog/admin) selalu punya pesan yang bisa ditampilkan.
+        if ($exception instanceof ValidationException) {
+            $errors = $exception->errors();
+
+            return response()->json([
+                'success' => false,
+                'message' => collect($errors)->flatten()->first() ?? 'Data tidak valid',
+                'errors' => $errors,
+            ], 422);
+        }
+
         return parent::render($request, $exception);
     }
 }
