@@ -91,9 +91,21 @@ mkdir -p database && cp ~/database.sqlite.bak database/database.sqlite   # 4. ke
 
 1. `.env`: `APP_ENV=production`, `APP_DEBUG=false`, `JWT_SECRET` acak >= 32 karakter, `APP_KEY` acak (bukan contoh), `DB_*` sesuai server.
 2. `composer install --no-dev --optimize-autoloader`
-3. `php artisan migrate --force` (jangan `db:seed` di produksi; bila sudah, ganti password akun contoh)
+3. `php artisan migrate --force` (atau `bash deploy/deploy.sh`: build, rsync, composer, cadangan SQLite, migrasi, dan cek `/health`; lihat bagian "Deploy otomatis"; jangan `db:seed` di produksi; bila sudah, ganti password akun contoh)
 4. Document root server diarahkan ke folder `public/`; folder `storage/` dan `public/uploads/` harus dapat ditulis.
 5. Uji: `GET /health` harus `200`. Jawaban `503` berarti `JWT_SECRET` belum aman atau `CACHE_DRIVER=array`.
+
+## Deploy otomatis (rsync + SSH)
+
+Pola sama dengan proyek Memofy lain. Tiap repo punya folder `deploy/`: `config.sh` (host, path, URL), `build.sh`, `deploy.sh`.
+Backend juga punya `post-deploy.sh` (composer, cadangan SQLite, `php artisan migrate --force`) dan `exclude.txt`.
+
+1. Salin `.env.example` ke `.env.production` (isi `APP_KEY`, `JWT_SECRET`, `DB_*`, `APP_DEBUG=false`); file ini tidak ikut git.
+2. Sesuaikan `REMOTE_PATH` & URL di `deploy/config.sh` (atau env `ALYA_API_PATH`, `ALYA_API_HEALTH`, dst.).
+3. `DRY_RUN=1 bash deploy/deploy.sh` untuk uji, lalu `bash deploy/deploy.sh`.
+4. Urutan rilis: **backend dulu**, lalu admin (`percetakan-alya-admin`) dan web katalog (`percetakan-alya-react`; butuh `.env.production` berisi `VITE_API_URL`, lihat `.env.production.example`).
+
+Data di server yang tidak ditimpa: `vendor/`, `storage/`, `database/*.sqlite` (+ `database/backups/`), `public/uploads/`.
 
 ## Stok produk retail & stock opname
 
@@ -116,6 +128,15 @@ masuk selama penghitungan tidak tertimpa; pengesahan semua-atau-tidak-sama-sekal
 Pembuat atau super admin dapat membatalkan opname yang belum disahkan.
 
 Setelah update jalankan `php artisan migrate` (kolom `stok`, `stok_minimum`, `orders.stok_dikurangi_pada`, tabel `stock_*`).
+
+## Riwayat status pesanan
+
+Setiap perubahan status pesanan dicatat di tabel `order_status_histories` (status, catatan, pelaku, waktu): saat checkout, saat admin
+mengubah status (hanya bila benar-benar berubah; `catatan_status` opsional pada `PUT /admin/orders/{id}/status`), dan saat pembayaran
+ditandai lunas. Detail pesanan (`GET /orders/{id}`, `/orders/number/{no}`) memuat `riwayat_status` (urut awal -> akhir) untuk pemilik dan admin.
+
+**Setelah update ini jalankan** `php artisan migrate` (membuat tabel `order_status_histories`; pesanan lama otomatis diberi satu entri berisi status terakhirnya).
+Deploy backend lebih dulu daripada admin/web katalog.
 
 ## Pembatas percobaan login (anti brute force)
 

@@ -99,7 +99,7 @@ class OrderController extends Controller
      */
     public function show(Request $request, $id)
     {
-        $order = Order::with(['user', 'items.product', 'shippingAddress'])->find($id);
+        $order = Order::with(['user', 'items.product', 'shippingAddress', 'riwayatStatus'])->find($id);
 
         // Hanya pemilik pesanan atau admin yang boleh melihat (cegah akses pesanan milik orang lain lewat id)
         if (!$order || (!$request->auth->isAdmin() && $order->pengguna_id !== $request->auth->id)) {
@@ -121,7 +121,7 @@ class OrderController extends Controller
      */
     public function showByOrderNumber(Request $request, $orderNumber)
     {
-        $order = Order::with(['user', 'items.product', 'shippingAddress'])
+        $order = Order::with(['user', 'items.product', 'shippingAddress', 'riwayatStatus'])
             ->where('nomor_pesanan', $orderNumber)
             ->first();
 
@@ -339,6 +339,8 @@ class OrderController extends Controller
             'catatan' => $request->input('catatan'),
         ]);
 
+        $order->catatRiwayat();
+
         // Tautkan file bukti transfer (hanya milik user ini) ke pesanan
         if ($request->filled('bukti_transfer_file_id')) {
             UploadedFile::where('id', $request->input('bukti_transfer_file_id'))
@@ -391,6 +393,7 @@ class OrderController extends Controller
             'status' => 'required|in:pending_payment,payment_verified,file_verification,file_rejected,in_production,finishing,shipped,delivered,cancelled',
         ]);
 
+        $berubah = $order->status !== $request->input('status');
         $order->status = $request->input('status');
 
         // Update items status too (status item mengikuti status pesanan)
@@ -401,8 +404,9 @@ class OrderController extends Controller
         }
 
         // Simpan status + selaraskan stok produk retail dalam satu transaksi (stok berkurang saat produksi, kembali bila batal)
-        DB::transaction(function () use ($order, $stock, $request) {
+        DB::transaction(function () use ($order, $stock, $request, $berubah) {
             $order->save();
+            if ($berubah) $order->catatRiwayat($request->auth, $request->input('catatan_status'));
             $stock->syncOrder($order, $request->auth);
         });
 
@@ -435,6 +439,7 @@ class OrderController extends Controller
         ]);
 
         $order->status_bayar = $request->input('status_bayar');
+        $statusLama = $order->status;
 
         if ($request->input('status_bayar') === 'paid') {
             $order->dibayar_pada = Carbon::now();
@@ -442,8 +447,9 @@ class OrderController extends Controller
         }
 
         // Pembayaran 'paid' mengembalikan status ke payment_verified: stok yang sudah dikurangi ikut dikembalikan
-        DB::transaction(function () use ($order, $stock, $request) {
+        DB::transaction(function () use ($order, $stock, $request, $statusLama) {
             $order->save();
+            if ($order->status !== $statusLama) $order->catatRiwayat($request->auth, 'Pembayaran terverifikasi');
             $stock->syncOrder($order, $request->auth);
         });
 

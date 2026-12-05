@@ -345,7 +345,7 @@ class StockTest extends StockTestCase
 
     public function test_migrasi_menandai_pesanan_yang_sudah_produksi_agar_tidak_dikurangi_ulang(): void
     {
-        $this->artisan('migrate:rollback', ['--step' => 1]); // kembali ke kondisi SEBELUM fitur stok
+        $this->artisan('migrate:rollback', ['--step' => 2]); // kembali ke kondisi SEBELUM fitur stok
         $customer = $this->makeUser('customer');
         $make = fn (string $status) => \Illuminate\Support\Facades\DB::table('orders')->insert([
             'id' => (string) \Illuminate\Support\Str::uuid(), 'nomor_pesanan' => 'PM-' . $status, 'pengguna_id' => $customer->id,

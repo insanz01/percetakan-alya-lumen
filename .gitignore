@@ -63,3 +63,7 @@ composer.phar
 .claude-flow/
 ruvector.db
 *.rvf
+
+# Deploy
+.env.production
+/deploy-build/

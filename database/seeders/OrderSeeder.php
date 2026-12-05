@@ -191,6 +191,8 @@ class OrderSeeder extends Seeder
             'updated_at' => $options['created_at'] ?? Carbon::now(),
         ]);
 
+        $order->catatRiwayat();
+
         // Create order items
         foreach ($items as $item) {
             OrderItem::create([

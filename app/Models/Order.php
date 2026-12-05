@@ -74,6 +74,21 @@ class Order extends Model
         return $this->belongsTo(ShippingAddress::class, 'alamat_pengiriman_id');
     }
 
+    /** Relasi hasMany: riwayat perubahan status, urut dari yang paling awal. */
+    public function riwayatStatus()
+    {
+        return $this->hasMany(OrderStatusHistory::class, 'pesanan_id')->orderBy('created_at')->orderBy('id');
+    }
+
+    /** Mencatat status pesanan saat ini ke riwayat (dipanggil setiap status berubah). */
+    public function catatRiwayat(?User $oleh = null, ?string $catatan = null): void
+    {
+        OrderStatusHistory::create([
+            'pesanan_id' => $this->id, 'status' => $this->status,
+            'catatan' => $catatan, 'user_nama' => $oleh?->nama,
+        ]);
+    }
+
     /**
      * Membuat nomor pesanan unik dengan format ORD-YYYYMMDD-XXXX
      * (tanggal hari ini + 4 karakter acak huruf besar dari uniqid).
