@@ -118,6 +118,7 @@ class Promo extends Model
             $discount = $this->maks_diskon;
         }
 
-        return $discount;
+        // Diskon tidak pernah melebihi nilai belanja: total tidak boleh negatif (mis. potongan nominal Rp5 juta pada belanja Rp85 ribu)
+        return min($discount, $amount);
     }
 }
