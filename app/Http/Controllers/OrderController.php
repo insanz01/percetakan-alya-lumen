@@ -195,7 +195,7 @@ class OrderController extends Controller
 
         foreach ($request->input('items') as $item) {
             $product = Product::find($item['produk_id']);
-            if (!$product) {
+            if (!$product || !$product->aktif) {
                 return $this->errorResponse('Produk tidak ditemukan: ' . $item['produk_id'], 422);
             }
 

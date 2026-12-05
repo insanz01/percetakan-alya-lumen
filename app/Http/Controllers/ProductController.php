@@ -91,6 +91,22 @@ class ProductController extends Controller
     {
         $product = Product::with(['category', 'designTemplates'])->find($id);
 
+        // Produk nonaktif tidak boleh terlihat/dipesan publik (admin memakai showAdmin)
+        if (!$product || !$product->aktif) {
+            return $this->errorResponse('Produk tidak ditemukan', 404);
+        }
+
+        return $this->successResponse($product);
+    }
+
+    /**
+     * Detail produk untuk admin (termasuk yang nonaktif, agar bisa diedit/diaktifkan kembali).
+     * Endpoint: GET /api/v1/admin/products/{id}
+     */
+    public function showAdmin($id)
+    {
+        $product = Product::with(['category', 'designTemplates'])->find($id);
+
         if (!$product) {
             return $this->errorResponse('Produk tidak ditemukan', 404);
         }
@@ -107,7 +123,7 @@ class ProductController extends Controller
     {
         $product = Product::with(['category', 'designTemplates'])->where('slug', $slug)->first();
 
-        if (!$product) {
+        if (!$product || !$product->aktif) {
             return $this->errorResponse('Produk tidak ditemukan', 404);
         }
 

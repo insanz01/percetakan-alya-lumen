@@ -121,6 +121,27 @@ class PromoController extends Controller
      *
      * Return: JSON berisi promo, diskon, dan final_amount.
      */
+    /**
+     * Daftar promo yang sedang bisa dipakai (Publik, untuk halaman Promo di web katalog).
+     *
+     * Endpoint: GET /api/v1/promos/active
+     * Hanya promo aktif, dalam masa berlaku, dan kuota belum habis; yang kedaluwarsa tidak pernah ikut.
+     * Hanya kolom yang aman ditampilkan (tanpa kuota/pemakaian).
+     */
+    public function active()
+    {
+        $now = Carbon::now();
+
+        $promos = Promo::where('aktif', true)
+            ->where(fn ($q) => $q->whereNull('tanggal_mulai')->orWhere('tanggal_mulai', '<=', $now))
+            ->where(fn ($q) => $q->whereNull('tanggal_berakhir')->orWhere('tanggal_berakhir', '>=', $now))
+            ->where(fn ($q) => $q->whereNull('batas_penggunaan')->orWhereRaw('jumlah_penggunaan < batas_penggunaan'))
+            ->orderBy('tanggal_berakhir')
+            ->get(['id', 'kode', 'deskripsi', 'tipe', 'diskon', 'min_beli', 'maks_diskon', 'tanggal_berakhir']);
+
+        return $this->successResponse($promos);
+    }
+
     public function validateCode(Request $request)
     {
         $this->validate($request, [

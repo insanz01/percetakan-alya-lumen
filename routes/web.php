@@ -121,6 +121,7 @@ $router->group(['prefix' => 'api/v1'], function () use ($router) {
     $router->get('/products/category/{categorySlug}', 'ProductController@byCategory');
 
     // Promos (Public - validate only)
+    $router->get('/promos/active', 'PromoController@active');
     $router->post('/promos/validate', 'PromoController@validateCode');
 
     // Settings (Public)
@@ -195,6 +196,7 @@ $router->group(['prefix' => 'api/v1'], function () use ($router) {
         $router->delete('/categories/{id}', 'CategoryController@destroy');
 
         // Products Management
+        $router->get('/products/{id}', 'ProductController@showAdmin');
         $router->post('/products', 'ProductController@store');
         $router->put('/products/{id}', 'ProductController@update');
         $router->delete('/products/{id}', 'ProductController@destroy');
