@@ -192,6 +192,11 @@ class PromoController extends Controller
      */
     public function store(Request $request)
     {
+        // Kode selalu disimpan uppercase: samakan sebelum validasi agar 'welcome10' dikenali sebagai duplikat 'WELCOME10' (422, bukan error DB)
+        if (is_string($request->input('kode'))) {
+            $request->merge(['kode' => strtoupper(trim($request->input('kode')))]);
+        }
+
         $this->validate($request, [
             'kode' => 'required|string|unique:promos,kode',
             'deskripsi' => 'nullable|string',
@@ -243,6 +248,11 @@ class PromoController extends Controller
 
         if (!$promo) {
             return $this->errorResponse('Promo tidak ditemukan', 404);
+        }
+
+        // Kode selalu disimpan uppercase: samakan sebelum validasi agar 'welcome10' dikenali sebagai duplikat 'WELCOME10' (422, bukan error DB)
+        if (is_string($request->input('kode'))) {
+            $request->merge(['kode' => strtoupper(trim($request->input('kode')))]);
         }
 
         $this->validate($request, [
